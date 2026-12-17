@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Python virtualenvs & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# AWS SAM
+.aws-sam/
+samconfig.toml
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Build outputs
+web/dist/
+dist/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
