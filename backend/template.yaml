@@ -42,17 +42,28 @@ Resources:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
 
+  CoreLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: shaadi-seating-core
+      ContentUri: layers/core/
+      CompatibleRuntimes:
+        - python3.12
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
       CodeUri: functions/api/
       Handler: app.lambda_handler
+      Layers:
+        - !Ref CoreLayer
       Environment:
         Variables:
           TABLE_NAME: !Ref SeatingTable
           BUCKET_NAME: !Ref EventsBucket
           PASSCODE_PARAM_NAME: !Ref PasscodeParamName
+          STATE_MACHINE_ARN: !Ref SolveStateMachine
       Policies:
         - Statement:
             - Effect: Allow
@@ -71,6 +82,14 @@ Resources:
               Action:
                 - ssm:GetParameter
               Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${PasscodeParamName}"
+            - Effect: Allow
+              Action:
+                - states:StartExecution
+              Resource: !Ref SolveStateMachine
+            - Effect: Allow
+              Action:
+                - states:DescribeExecution
+              Resource: !Sub "arn:aws:states:${AWS::Region}:${AWS::AccountId}:execution:${SolveStateMachine.Name}:*"
       Events:
         Health:
           Type: HttpApi
@@ -87,13 +106,39 @@ Resources:
           Properties:
             Path: /events/{id}/plan
             Method: get
+        StartSolve:
+          Type: HttpApi
+          Properties:
+            Path: /events/{id}/solve
+            Method: post
+        GetSolveStatus:
+          Type: HttpApi
+          Properties:
+            Path: /events/{id}/solve/{runId}
+            Method: get
+
+  ValidateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: functions/validate/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SeatingTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !GetAtt SeatingTable.Arn
 
   SolverFunction:
     Type: AWS::Serverless::Function
     Properties:
       PackageType: Image
       MemorySize: 2048
-      Timeout: 30
+      Timeout: 60
       Environment:
         Variables:
           TABLE_NAME: !Ref SeatingTable
@@ -103,11 +148,92 @@ Resources:
               Action:
                 - dynamodb:Query
                 - dynamodb:GetItem
+                - dynamodb:PutItem
               Resource: !GetAtt SeatingTable.Arn
     Metadata:
       Dockerfile: solver/Dockerfile
       DockerContext: .
       DockerTag: python3.12-v1
+
+  VerifyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: functions/verify/
+      Handler: app.lambda_handler
+      Layers:
+        - !Ref CoreLayer
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SeatingTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt SeatingTable.Arn
+
+  SaveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: functions/save/
+      Handler: app.lambda_handler
+      Layers:
+        - !Ref CoreLayer
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SeatingTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt SeatingTable.Arn
+
+  ExplainFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: functions/explain/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SeatingTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt SeatingTable.Arn
+
+  SolveStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      DefinitionUri: statemachine/solve.asl.json
+      DefinitionSubstitutions:
+        ValidateFunctionArn: !GetAtt ValidateFunction.Arn
+        SolverFunctionArn: !GetAtt SolverFunction.Arn
+        VerifyFunctionArn: !GetAtt VerifyFunction.Arn
+        SaveFunctionArn: !GetAtt SaveFunction.Arn
+        ExplainFunctionArn: !GetAtt ExplainFunction.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ValidateFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref SolverFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref VerifyFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref SaveFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ExplainFunction
 
 Outputs:
   ApiUrl:
@@ -122,3 +248,6 @@ Outputs:
   SolverFunctionName:
     Description: Deployed solver Lambda function name
     Value: !Ref SolverFunction
+  SolveStateMachineArn:
+    Description: Step Functions solve state machine ARN
+    Value: !Ref SolveStateMachine

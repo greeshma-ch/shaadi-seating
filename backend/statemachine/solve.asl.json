@@ -1,0 +1,233 @@
+{
+  "Comment": "Shaadi Seating solve workflow: validate -> solve -> choice -> verify -> save | explain | timeout",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Task",
+      "Resource": "${ValidateFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "DynamoDB.ProvisionedThroughputExceededException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.taskError",
+          "Next": "RecordTaskFailed"
+        }
+      ],
+      "Next": "Solve"
+    },
+    "Solve": {
+      "Type": "Task",
+      "Resource": "${SolverFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "DynamoDB.ProvisionedThroughputExceededException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.taskError",
+          "Next": "RecordTaskFailed"
+        }
+      ],
+      "Next": "CheckSolveStatus"
+    },
+    "CheckSolveStatus": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            { "Variable": "$.status", "StringEquals": "optimal" },
+            { "Variable": "$.status", "StringEquals": "feasible" }
+          ],
+          "Next": "Verify"
+        },
+        {
+          "Variable": "$.status",
+          "StringEquals": "infeasible",
+          "Next": "Explain"
+        },
+        {
+          "Variable": "$.status",
+          "StringEquals": "unknown",
+          "Next": "RecordTimeout"
+        }
+      ],
+      "Default": "RecordTaskFailed"
+    },
+    "Verify": {
+      "Type": "Task",
+      "Resource": "${VerifyFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "DynamoDB.ProvisionedThroughputExceededException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.taskError",
+          "Next": "RecordTaskFailed"
+        }
+      ],
+      "Next": "CheckVerified"
+    },
+    "CheckVerified": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.valid",
+          "BooleanEquals": true,
+          "Next": "Save"
+        }
+      ],
+      "Default": "RecordVerificationFailed"
+    },
+    "Save": {
+      "Type": "Task",
+      "Resource": "${SaveFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "DynamoDB.ProvisionedThroughputExceededException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.taskError",
+          "Next": "RecordTaskFailed"
+        }
+      ],
+      "End": true
+    },
+    "Explain": {
+      "Type": "Task",
+      "Resource": "${ExplainFunctionArn}",
+      "Parameters": {
+        "eventId.$": "$.eventId",
+        "runId.$": "$.runId",
+        "mode": "infeasible"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "DynamoDB.ProvisionedThroughputExceededException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.taskError",
+          "Next": "RecordTaskFailed"
+        }
+      ],
+      "End": true
+    },
+    "RecordTimeout": {
+      "Type": "Task",
+      "Resource": "${ExplainFunctionArn}",
+      "Parameters": {
+        "eventId.$": "$.eventId",
+        "runId.$": "$.runId",
+        "mode": "timeout"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException",
+            "DynamoDB.ProvisionedThroughputExceededException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.taskError",
+          "Next": "RecordTaskFailed"
+        }
+      ],
+      "End": true
+    },
+    "RecordVerificationFailed": {
+      "Type": "Task",
+      "Resource": "${ExplainFunctionArn}",
+      "Parameters": {
+        "eventId.$": "$.eventId",
+        "runId.$": "$.runId",
+        "mode": "failed",
+        "error": "Verifier rejected candidate plan"
+      },
+      "Next": "ExecutionFailed"
+    },
+    "RecordTaskFailed": {
+      "Type": "Task",
+      "Resource": "${ExplainFunctionArn}",
+      "Parameters": {
+        "eventId.$": "$.eventId",
+        "runId.$": "$.runId",
+        "mode": "failed",
+        "error.$": "States.Format('{}', $.taskError)"
+      },
+      "Next": "ExecutionFailed"
+    },
+    "ExecutionFailed": {
+      "Type": "Fail",
+      "Error": "SolveWorkflowFailed",
+      "Cause": "A workflow task failed or the verifier rejected the candidate plan"
+    }
+  }
+}

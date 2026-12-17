@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from core.ddb import from_ddb, to_ddb
+
+
+def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
+    """Save verified plan as basePlanVersion + 1 using a DynamoDB conditional write."""
+    import boto3
+    from boto3.dynamodb.conditions import Key
+    from botocore.exceptions import ClientError
+
+    event_id = str(payload["eventId"])
+    run_id = str(payload["runId"])
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+
+    run_resp = ddb_table.get_item(Key={"PK": pk, "SK": f"RUN#{run_id}"})
+    run_item = run_resp.get("Item")
+    if not run_item or not run_item.get("valid") or not run_item.get("plan"):
+        raise ValueError(f"Run '{run_id}' is not verified and cannot be saved")
+
+    base_version = int(run_item.get("basePlanVersion", 0))
+    next_version = base_version + 1
+
+    latest_resp = ddb_table.query(
+        KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("PLAN#"),
+        ScanIndexForward=False,
+        Limit=1,
+    )
+    latest_items = latest_resp.get("Items", [])
+    latest_version = int(latest_items[0]["version"]) if latest_items else 0
+
+    if latest_version != base_version:
+        ddb_table.update_item(
+            Key={"PK": pk, "SK": f"RUN#{run_id}"},
+            UpdateExpression="SET #s = :s",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":s": "stale"},
+        )
+        return {
+            "eventId": event_id,
+            "runId": run_id,
+            "status": "stale",
+            "basePlanVersion": base_version,
+            "latestVersion": latest_version,
+        }
+
+    plan_data = from_ddb(dict(run_item["plan"]))
+    plan_data["version"] = next_version
+
+    try:
+        ddb_table.put_item(
+            Item=to_ddb(
+                {
+                    "PK": pk,
+                    "SK": f"PLAN#{next_version:06d}",
+                    "version": next_version,
+                    "runId": run_id,
+                    "data": plan_data,
+                }
+            ),
+            ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            ddb_table.update_item(
+                Key={"PK": pk, "SK": f"RUN#{run_id}"},
+                UpdateExpression="SET #s = :s",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={":s": "stale"},
+            )
+            return {
+                "eventId": event_id,
+                "runId": run_id,
+                "status": "stale",
+                "basePlanVersion": base_version,
+            }
+        raise
+
+    ddb_table.update_item(
+        Key={"PK": pk, "SK": f"RUN#{run_id}"},
+        UpdateExpression="SET #s = :s, savedVersion = :sv",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":s": "saved", ":sv": next_version},
+    )
+    return {
+        "eventId": event_id,
+        "runId": run_id,
+        "status": "saved",
+        "version": next_version,
+    }

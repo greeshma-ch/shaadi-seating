@@ -3,8 +3,10 @@ from __future__ import annotations
 import hmac
 import json
 import os
-from decimal import Decimal
+import uuid
 from typing import Any
+
+from core.ddb import from_ddb, to_ddb
 
 _CACHED_PASSCODE: str | None = None
 
@@ -13,14 +15,8 @@ def _json_response(status_code: int, body: dict[str, Any]) -> dict[str, Any]:
     return {
         "statusCode": status_code,
         "headers": {"Content-Type": "application/json"},
-        "body": json.dumps(body, default=_json_default),
+        "body": json.dumps(from_ddb(body)),
     }
-
-
-def _json_default(obj: Any) -> Any:
-    if isinstance(obj, Decimal):
-        return int(obj) if obj % 1 == 0 else float(obj)
-    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
 def _get_expected_passcode() -> str | None:
@@ -59,7 +55,7 @@ def _handle_upload_guests(event_id: str, raw_body: str) -> dict[str, Any]:
     if not raw_body:
         return _json_response(400, {"error": "Request body is required"})
 
-    payload = json.loads(raw_body, parse_float=Decimal)
+    payload = to_ddb(json.loads(raw_body))
     tables = payload.get("tables", [])
     units = payload.get("units", [])
     rules = payload.get("rules", [])
@@ -112,8 +108,73 @@ def _handle_get_plan(event_id: str) -> dict[str, Any]:
     return _json_response(200, {"eventId": event_id, "plan": items[0].get("data", items[0])})
 
 
+def _build_execution_arn(state_machine_arn: str, run_id: str) -> str:
+    """Build Step Functions execution ARN server-side from state machine ARN and runId."""
+    if ":stateMachine:" not in state_machine_arn:
+        raise ValueError("Invalid STATE_MACHINE_ARN")
+    return state_machine_arn.replace(":stateMachine:", ":execution:", 1) + f":{run_id}"
+
+
+def _handle_start_solve(event_id: str, raw_body: str) -> dict[str, Any]:
+    import boto3
+
+    state_machine_arn = os.environ["STATE_MACHINE_ARN"]
+    run_id = str(uuid.uuid4())
+    body = json.loads(raw_body) if raw_body else {}
+    seed = int(body.get("seed", 42))
+
+    sfn = boto3.client("stepfunctions")
+    sfn.start_execution(
+        stateMachineArn=state_machine_arn,
+        name=run_id,
+        input=json.dumps({"eventId": event_id, "runId": run_id, "seed": seed}),
+    )
+    return _json_response(202, {"eventId": event_id, "runId": run_id, "executionId": run_id})
+
+
+def _handle_get_solve_status(event_id: str, run_id: str) -> dict[str, Any]:
+    import boto3
+    from botocore.exceptions import ClientError
+
+    state_machine_arn = os.environ["STATE_MACHINE_ARN"]
+    exec_arn = _build_execution_arn(state_machine_arn, run_id)
+
+    sfn = boto3.client("stepfunctions")
+    try:
+        desc = sfn.describe_execution(executionArn=exec_arn)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ExecutionDoesNotExist":
+            return _json_response(404, {"error": "Run not found"})
+        raise
+
+    exec_input = json.loads(desc.get("input") or "{}")
+    if exec_input.get("eventId") != event_id:
+        return _json_response(404, {"error": "Run not found for this event"})
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    run_resp = ddb_table.get_item(Key={"PK": f"EVENT#{event_id}", "SK": f"RUN#{run_id}"})
+    run_item = run_resp.get("Item") or {}
+
+    result: dict[str, Any] = {
+        "eventId": event_id,
+        "runId": run_id,
+        "executionStatus": desc["status"],
+        "runStatus": run_item.get("status"),
+        "savedVersion": run_item.get("savedVersion"),
+        "conflicts": run_item.get("conflicts", []),
+        "stats": run_item.get("stats", {}),
+    }
+    if desc.get("startDate") is not None:
+        result["startDate"] = desc["startDate"].isoformat()
+    if desc.get("stopDate") is not None:
+        result["stopDate"] = desc["stopDate"].isoformat()
+    if desc.get("output"):
+        result["output"] = json.loads(desc["output"])
+    return _json_response(200, result)
+
+
 def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
-    """HTTP API Lambda router for health, guests upload, and plan retrieval."""
+    """HTTP API Lambda router for health, guests upload, plan retrieval, and solve workflow."""
     http = event.get("requestContext", {}).get("http", {})
     method = http.get("method") or event.get("httpMethod", "GET")
     path = http.get("path") or event.get("path", "/health")
@@ -135,5 +196,12 @@ def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
 
     if method == "GET" and path.endswith("/plan"):
         return _handle_get_plan(event_id)
+
+    if method == "POST" and path.endswith("/solve"):
+        return _handle_start_solve(event_id, event.get("body") or "")
+
+    run_id = path_params.get("runId")
+    if method == "GET" and run_id:
+        return _handle_get_solve_status(event_id, run_id)
 
     return _json_response(404, {"error": "Not found"})
