@@ -24,8 +24,8 @@ flowchart LR
 - Table: id, x, y (metres), capacity, wheelchairSpots, warmth 0-2, draught, side
 - Unit: id, label, size, needs [wheelchair, elderly], side, code, status [expected, arrived]
 - A family larger than a table is split into units with a "together" preference.
-- Rule: id, type [apart, together, avoid_draught, fixed_table, near], unit ids, hard
-- Plan: version, assignments {unitId: tableId}, moved[], stats
+- Rule: id, type [apart, together, avoid_draught, fixed_table, near], unit ids, hard, table_id (for fixed_table), max_distance_m (for near)
+- Plan: version, assignments [[unitId, tableId], ...], moved[], stats
 
 DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<version>`, `OCC#<tableId>`, `META`.
 
