@@ -1,0 +1,63 @@
+# Architecture
+
+## Flow
+```mermaid
+flowchart LR
+  U[React on Amplify] --> A[API Gateway] --> L[API Lambda]
+  L --> D[(DynamoDB)]
+  L --> S3[(S3 CSV)]
+  L --> B[Strands + Bedrock: rule parser]
+  L --> SF[Step Functions]
+  SF --> V[Validate] --> O[Solve: CP-SAT] --> C[Verify] --> P[Save plan]
+  O -- infeasible --> E[Explain clash]
+```
+
+## Repo layout
+    web/src/{planner,guest,usher,map}
+    backend/template.yaml
+    backend/functions/{api,validate,solve,verify,save,explain,parse_rules}
+    backend/core/{models.py,verifier.py}
+    backend/solver/{model.py,Dockerfile}
+    data/{generate.py,samples/}
+
+## Data
+- Table: id, x, y (metres), capacity, wheelchairSpots, warmth 0-2, draught, side
+- Unit: id, label, size, needs [wheelchair, elderly], side, code, status [expected, arrived]
+- A family larger than a table is split into units with a "together" preference.
+- Rule: id, type [apart, together, avoid_draught, fixed_table, near], unit ids, hard
+- Plan: version, assignments {unitId: tableId}, moved[], stats
+
+DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<version>`, `OCC#<tableId>`, `META`.
+
+## Solver
+- Variable x[unit, table] is boolean; each unit gets exactly one table.
+- Hard: capacity, wheelchair spots, apart, fixed table, elderly not in draught.
+- Soft (weighted): warmth for elderly, together, near, side.
+- Re-plan: large penalty per moved guest, previous plan as solver hint, arrived units fixed.
+- Time limit 15 s. Return FEASIBLE results and report that they are not proven optimal.
+- Infeasible: re-run with assumption literals on hard rules, single worker, and report the
+  conflicting set. It may not be the smallest set.
+
+## API
+| Method | Path | Who |
+|---|---|---|
+| POST | /events/{id}/guests | planner |
+| POST | /events/{id}/rules:parse | planner |
+| PUT | /events/{id}/rules | planner |
+| POST | /events/{id}/solve -> {executionId} | planner |
+| GET | /events/{id}/plan | planner, usher |
+| POST | /events/{id}/checkin {code} | guest, idempotent |
+| GET | /events/{id}/occupancy | usher, polled every 5 s |
+| POST | /events/{id}/walkins {size, needs} | usher |
+
+## Occupancy
+`used` per table = arrived + held. Claim n seats with condition `used <= capacity - n`
+(compute the right side before the call).
+
+## Guest path
+A* on a grid built from the floor plan, run in the browser. Wheelchair mode blocks steps.
+No live indoor location.
+
+## Access
+Guest codes are random, not sequential. Planner and usher routes need a passcode header,
+typed by the user and stored server side as a secret, never bundled in the frontend.
