@@ -16,44 +16,41 @@ from solver.model import SolveResult, solve, solve_greedy  # noqa: E402
 
 
 def build_forced_move_demo(seed: int = 42) -> tuple[Event, Plan, Event]:
-    """Create a scenario where no table has 6 free seats, so a late family of 6 forces moves."""
-    return _build_compact_forced_move_demo(seed)
+    """Use the 400-guest, 44-table event, adding filler units so no table has 6 free seats."""
+    event, witness = generate_event(seed)
+    unit_sizes = {u.id: u.size for u in event.units}
+    used = {t.id: 0 for t in event.tables}
+    for uid, tid in witness.assignments:
+        used[tid] += unit_sizes[uid]
 
+    filler_units: list[Unit] = []
+    filler_assignments: list[tuple[str, str]] = []
+    filler_idx = 1
+    for t in event.tables:
+        while t.capacity - used[t.id] >= 6:
+            # Add a 2-guest or 3-guest filler unit so free seats drop below 6
+            # while leaving spare seats on the table for consolidation.
+            size = min(3, t.capacity - used[t.id] - 3)
+            if size < 1:
+                size = t.capacity - used[t.id] - 5
+            uid = f"U_FILL{filler_idx:02d}"
+            filler_units.append(
+                Unit(id=uid, label=f"Filler Party {filler_idx}", size=size, side="shared", code=f"FIL{filler_idx:03d}")
+            )
+            filler_assignments.append((uid, t.id))
+            used[t.id] += size
+            filler_idx += 1
 
-def _build_compact_forced_move_demo(seed: int = 42) -> tuple[Event, Plan, Event]:
-    """10 tables of 10 (100 seats), max 2 free seats per table, then +6 late family."""
-    from core.models import Table
+    # Verify no table has >= 6 free seats
+    assert all(t.capacity - used[t.id] < 6 for t in event.tables)
 
-    tables = [
-        Table(id=f"D{i + 1:02d}", x=float(i * 4), y=0.0, capacity=10, wheelchair_spots=1, warmth=1, draught=False, side="shared")
-        for i in range(10)
-    ]
-    # D01: [4, 2, 2] (8 used, 2 free)
-    # D02..D05: [5, 3] (8 used, 2 free)
-    # D06..D10: [5, 4] (9 used, 1 free)
-    # No table has >= 6 free seats; moving the two 2-guest units from D01 to D02/D03 frees 6 seats on D01.
-    table_unit_sizes = [
-        [4, 2, 2],
-        [5, 3], [5, 3], [5, 3], [5, 3],
-        [5, 4], [5, 4], [5, 4], [5, 4], [5, 4],
-    ]
-    units: list[Unit] = []
-    assignments: list[tuple[str, str]] = []
-    uid_num = 1
-    for t_idx, sizes in enumerate(table_unit_sizes):
-        for sz in sizes:
-            uid = f"DU{uid_num:02d}"
-            units.append(Unit(id=uid, label=f"Demo Family {uid_num}", size=sz, code=f"DM{uid_num:04d}"))
-            assignments.append((uid, tables[t_idx].id))
-            uid_num += 1
-
-    # Mark DU01 (size 4 at D01) as arrived so it stays put while the 2-guest units move.
-    units[0] = replace(units[0], status="arrived")
-    initial_event = Event(id=f"demo-forced-{seed}", tables=tables, units=units, rules=[])
-    initial_plan = Plan(version=1, assignments=assignments, moved=[], stats={})
-
-    late_family = Unit(id="DU_LATE6", label="Late Family of 6", size=6, code="LATE06")
-    updated_event = replace(initial_event, units=[*units, late_family])
+    initial_event = replace(event, units=[*event.units, *filler_units])
+    initial_plan = replace(
+        witness,
+        assignments=[*witness.assignments, *filler_assignments],
+    )
+    late_family = Unit(id="U_LATE6", label="Late Family of 6", size=6, side="shared", code="LATE06")
+    updated_event = replace(initial_event, units=[*initial_event.units, late_family])
     return initial_event, initial_plan, updated_event
 
 
