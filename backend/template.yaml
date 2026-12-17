@@ -2,26 +2,123 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Shaadi Seating backend
 
+Parameters:
+  PasscodeParamName:
+    Type: String
+    Default: /shaadi-seating/planner-passcode
+    Description: SSM SecureString parameter name for planner/usher passcode (created manually)
+
 Globals:
   Function:
-    Runtime: python3.12
     Timeout: 10
     MemorySize: 128
 
 Resources:
-  HealthFunction:
+  SeatingTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  EventsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
+      Runtime: python3.12
       CodeUri: functions/api/
       Handler: app.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SeatingTable
+          BUCKET_NAME: !Ref EventsBucket
+          PASSCODE_PARAM_NAME: !Ref PasscodeParamName
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:BatchWriteItem
+                - dynamodb:Query
+              Resource: !GetAtt SeatingTable.Arn
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+              Resource: !Sub "${EventsBucket.Arn}/*"
+            - Effect: Allow
+              Action:
+                - ssm:GetParameter
+              Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${PasscodeParamName}"
       Events:
         Health:
           Type: HttpApi
           Properties:
             Path: /health
             Method: get
+        UploadGuests:
+          Type: HttpApi
+          Properties:
+            Path: /events/{id}/guests
+            Method: post
+        GetPlan:
+          Type: HttpApi
+          Properties:
+            Path: /events/{id}/plan
+            Method: get
+
+  SolverFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      MemorySize: 2048
+      Timeout: 30
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref SeatingTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+              Resource: !GetAtt SeatingTable.Arn
+    Metadata:
+      Dockerfile: solver/Dockerfile
+      DockerContext: .
+      DockerTag: python3.12-v1
 
 Outputs:
   ApiUrl:
     Description: HTTP API endpoint URL
     Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Description: DynamoDB table name
+    Value: !Ref SeatingTable
+  BucketName:
+    Description: S3 events bucket name
+    Value: !Ref EventsBucket
+  SolverFunctionName:
+    Description: Deployed solver Lambda function name
+    Value: !Ref SolverFunction

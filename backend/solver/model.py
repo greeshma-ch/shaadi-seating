@@ -272,6 +272,7 @@ def solve(
     previous_plan: Plan | None = None,
     time_limit_s: float = 15.0,
     seed: int = 42,
+    num_workers: int | None = None,
 ) -> SolveResult:
     """Solve the seating assignment problem using OR-Tools CP-SAT."""
     start = time.monotonic()
@@ -284,6 +285,8 @@ def solve(
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = max(0.01, deadline - time.monotonic())
     solver.parameters.random_seed = seed
+    if num_workers is not None:
+        solver.parameters.num_search_workers = max(1, num_workers)
 
     cp_status = solver.Solve(model)
     elapsed = time.monotonic() - start
