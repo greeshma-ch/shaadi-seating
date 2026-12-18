@@ -1,0 +1,239 @@
+import type { Table, Unit } from "../planner/types";
+
+interface FloorPlanSvgProps {
+  tables: Table[];
+  units: Unit[];
+  assignments: Array<[string, string]>;
+  selectedTableId: string | null;
+  onSelectTable: (tableId: string) => void;
+}
+
+function getFillColors(used: number, capacity: number): { bg: string; border: string; text: string } {
+  if (used === 0) {
+    return { bg: "#FAF5EE", border: "#C8B6A2", text: "#4A2C2A" };
+  }
+  const ratio = used / Math.max(1, capacity);
+  if (ratio >= 0.95) {
+    return { bg: "#5C162E", border: "#3F0D1E", text: "#FAF5EE" };
+  }
+  if (ratio >= 0.6) {
+    return { bg: "#E6A93B", border: "#B57913", text: "#2D1606" };
+  }
+  return { bg: "#F6DFB2", border: "#C68D2E", text: "#3B1E14" };
+}
+
+export function FloorPlanSvg({
+  tables,
+  units,
+  assignments,
+  selectedTableId,
+  onSelectTable,
+}: FloorPlanSvgProps) {
+  const unitMap = new Map(units.map((u) => [u.id, u]));
+  const seatsByTable = new Map<string, number>();
+  for (const [unitId, tableId] of assignments) {
+    const unit = unitMap.get(unitId);
+    if (unit) {
+      seatsByTable.set(tableId, (seatsByTable.get(tableId) ?? 0) + unit.size);
+    }
+  }
+
+  const maxX = Math.max(...tables.map((t) => t.x), 42);
+  const maxY = Math.max(...tables.map((t) => t.y), 14);
+  const padX = 52;
+  const topStageH = 68;
+  const bottomPad = 48;
+  const scaleX = 12.5;
+  const scaleY = 18.0;
+  const svgWidth = Math.round(maxX * scaleX + padX * 2);
+  const svgHeight = Math.round(maxY * scaleY + topStageH + bottomPad);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C162E]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#C68D2E] bg-[#F6DFB2]" />
+            Light (&lt;60%)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#B57913] bg-[#E6A93B]" />
+            Filling (60–94%)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#3F0D1E] bg-[#5C162E]" />
+            Full (95%+)
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true">♿</span> Accessible
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#5C162E]" />
+            〰 Draughty
+          </span>
+        </div>
+        <span className="text-[11px] text-[#7B524B] sm:hidden">Swipe hall ↔ to tap any table</span>
+      </div>
+
+      <div className="overflow-x-auto rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-3 shadow-inner">
+        <svg
+          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+          className="min-w-[600px] w-full h-auto select-none"
+          role="img"
+          aria-label="Wedding hall seating floor plan with 44 tables, stage, and doors"
+        >
+          {/* Stage */}
+          <rect
+            x={svgWidth / 2 - 130}
+            y={12}
+            width={260}
+            height={36}
+            rx={18}
+            fill="#5C162E"
+          />
+          <text
+            x={svgWidth / 2}
+            y={35}
+            textAnchor="middle"
+            fill="#FAF5EE"
+            fontSize={13}
+            fontWeight="700"
+            letterSpacing="2"
+          >
+            MANDAP / STAGE
+          </text>
+
+          {/* Doors near draughty perimeter corners */}
+          {[
+            { x: 24, y: 24, label: "DOOR" },
+            { x: svgWidth - 24, y: 24, label: "DOOR" },
+            { x: 24, y: svgHeight - 16, label: "DOOR" },
+            { x: svgWidth - 24, y: svgHeight - 16, label: "DOOR" },
+          ].map((door, idx) => (
+            <g key={idx}>
+              <rect
+                x={door.x - 22}
+                y={door.y - 10}
+                width={44}
+                height={20}
+                rx={4}
+                fill="#EFE2D0"
+                stroke="#8A5A44"
+                strokeWidth={1}
+              />
+              <text
+                x={door.x}
+                y={door.y + 4}
+                textAnchor="middle"
+                fill="#5C162E"
+                fontSize={9}
+                fontWeight="700"
+              >
+                {door.label}
+              </text>
+            </g>
+          ))}
+
+          {/* Tables */}
+          {tables.map((table) => {
+            const cx = padX + table.x * scaleX;
+            const cy = topStageH + table.y * scaleY;
+            const used = seatsByTable.get(table.id) ?? 0;
+            const colors = getFillColors(used, table.capacity);
+            const isSelected = table.id === selectedTableId;
+
+            return (
+              <g
+                key={table.id}
+                onClick={() => onSelectTable(table.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectTable(table.id);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                aria-label={`Table ${table.id}, ${used} of ${table.capacity} seats${
+                  table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
+                }${table.draught ? ", draughty" : ""}`}
+                className="cursor-pointer focus:outline-none"
+              >
+                {/* Invisible 44px+ hit target */}
+                <circle cx={cx} cy={cy} r={24} fill="transparent" />
+                {isSelected && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={24}
+                    fill="none"
+                    stroke="#D99B26"
+                    strokeWidth={3}
+                  />
+                )}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={20}
+                  fill={colors.bg}
+                  stroke={colors.border}
+                  strokeWidth={table.draught ? 2.2 : 1.8}
+                  strokeDasharray={table.draught ? "4 2.5" : undefined}
+                />
+                <text
+                  x={cx}
+                  y={cy - 2}
+                  textAnchor="middle"
+                  fill={colors.text}
+                  fontSize={10}
+                  fontWeight="700"
+                >
+                  {table.id}
+                </text>
+                <text
+                  x={cx}
+                  y={cy + 9}
+                  textAnchor="middle"
+                  fill={colors.text}
+                  fontSize={8.5}
+                  fontWeight="600"
+                >
+                  {used}/{table.capacity}
+                </text>
+                {table.wheelchair_spots > 0 && (
+                  <g transform={`translate(${cx + 13}, ${cy - 18})`}>
+                    <circle r={7} fill="#FAF5EE" stroke="#5C162E" strokeWidth={1} />
+                    <text
+                      x={0}
+                      y={3}
+                      textAnchor="middle"
+                      fontSize={9}
+                      fill="#5C162E"
+                    >
+                      ♿
+                    </text>
+                  </g>
+                )}
+                {table.draught && (
+                  <g transform={`translate(${cx - 14}, ${cy - 18})`}>
+                    <circle r={7} fill="#FAF5EE" stroke="#8A5A44" strokeWidth={1} />
+                    <text
+                      x={0}
+                      y={3}
+                      textAnchor="middle"
+                      fontSize={9}
+                      fill="#5C162E"
+                      fontWeight="700"
+                    >
+                      〰
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+}

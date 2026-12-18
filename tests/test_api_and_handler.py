@@ -45,3 +45,61 @@ def test_solver_lambda_handler_solves_sample_event() -> None:
     assert out["stats"]["num_workers"] >= 1
     plan = Plan.from_dict(out["plan"])
     assert verify_plan(event, plan) == []
+
+
+def test_overview_route_requires_passcode_handles_missing_and_strips_codes(monkeypatch) -> None:
+    from pathlib import Path
+    from tests.test_step_functions import _install_fake_boto3
+
+    monkeypatch.setattr(api_app, "_CACHED_PASSCODE", "secret-pass")
+    monkeypatch.setenv("TABLE_NAME", "tbl")
+    store: dict = {}
+    _install_fake_boto3(monkeypatch, store)
+
+    # Missing passcode -> 401
+    unauth = api_app.lambda_handler(
+        {"requestContext": {"http": {"method": "GET", "path": "/events/ev-miss/overview"}}, "pathParameters": {"id": "ev-miss"}},
+        None,
+    )
+    assert unauth["statusCode"] == 401
+
+    # Missing event -> 404 (not 500)
+    missing = api_app.lambda_handler(
+        {
+            "requestContext": {"http": {"method": "GET", "path": "/events/ev-miss/overview"}},
+            "pathParameters": {"id": "ev-miss"},
+            "headers": {"X-Planner-Passcode": "secret-pass"},
+        },
+        None,
+    )
+    assert missing["statusCode"] == 404
+
+    # Populated event -> 200 and no guest codes
+    ev, plan = generate_event(42)
+    pk = f"EVENT#{ev.id}"
+    for t in ev.tables:
+        store[(pk, f"TABLE#{t.id}")] = {"PK": pk, "SK": f"TABLE#{t.id}", "data": t.to_dict()}
+    for u in ev.units:
+        store[(pk, f"UNIT#{u.id}")] = {"PK": pk, "SK": f"UNIT#{u.id}", "data": u.to_dict()}
+    store[(pk, "PLAN#000001")] = {"PK": pk, "SK": "PLAN#000001", "version": 1, "data": plan.to_dict()}
+
+    ok = api_app.lambda_handler(
+        {
+            "requestContext": {"http": {"method": "GET", "path": f"/events/{ev.id}/overview"}},
+            "pathParameters": {"id": ev.id},
+            "headers": {"X-Planner-Passcode": "secret-pass"},
+        },
+        None,
+    )
+    assert ok["statusCode"] == 200
+    body = json.loads(ok["body"])
+    assert len(body["tables"]) == 44
+    assert len(body["units"]) == 120
+    assert all("code" not in u for u in body["units"])
+
+    # Bundled sample JSON has 44 tables, 400 guests, and no guest codes
+    sample_path = Path(__file__).resolve().parent.parent / "web" / "src" / "data" / "sampleEvent.json"
+    sample = json.loads(sample_path.read_text(encoding="utf-8"))
+    assert len(sample["tables"]) == 44
+    assert sum(u["size"] for u in sample["units"]) == 400
+    assert all("code" not in u for u in sample["units"])

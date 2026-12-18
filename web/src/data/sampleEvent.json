@@ -1,0 +1,2163 @@
+{
+  "eventId": "event-42",
+  "tables": [
+    {
+      "id": "T01",
+      "x": 2.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "bride"
+    },
+    {
+      "id": "T02",
+      "x": 6.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "bride"
+    },
+    {
+      "id": "T03",
+      "x": 10.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 1,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T04",
+      "x": 14.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T05",
+      "x": 18.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 1,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T06",
+      "x": 22.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "shared"
+    },
+    {
+      "id": "T07",
+      "x": 26.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 1,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T08",
+      "x": 30.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T09",
+      "x": 34.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 1,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T10",
+      "x": 38.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "groom"
+    },
+    {
+      "id": "T11",
+      "x": 42.0,
+      "y": 2.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "groom"
+    },
+    {
+      "id": "T12",
+      "x": 2.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T13",
+      "x": 6.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T14",
+      "x": 10.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T15",
+      "x": 14.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 2,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T16",
+      "x": 18.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 2,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T17",
+      "x": 22.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 2,
+      "draught": false,
+      "side": "shared"
+    },
+    {
+      "id": "T18",
+      "x": 26.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 2,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T19",
+      "x": 30.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 2,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T20",
+      "x": 34.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T21",
+      "x": 38.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T22",
+      "x": 42.0,
+      "y": 6.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T23",
+      "x": 2.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T24",
+      "x": 6.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T25",
+      "x": 10.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T26",
+      "x": 14.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 2,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T27",
+      "x": 18.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 2,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T28",
+      "x": 22.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 2,
+      "draught": false,
+      "side": "shared"
+    },
+    {
+      "id": "T29",
+      "x": 26.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 2,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T30",
+      "x": 30.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 2,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T31",
+      "x": 34.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T32",
+      "x": 38.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T33",
+      "x": 42.0,
+      "y": 10.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T34",
+      "x": 2.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "bride"
+    },
+    {
+      "id": "T35",
+      "x": 6.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "bride"
+    },
+    {
+      "id": "T36",
+      "x": 10.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T37",
+      "x": 14.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T38",
+      "x": 18.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "bride"
+    },
+    {
+      "id": "T39",
+      "x": 22.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "shared"
+    },
+    {
+      "id": "T40",
+      "x": 26.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T41",
+      "x": 30.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T42",
+      "x": 34.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    },
+    {
+      "id": "T43",
+      "x": 38.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 0,
+      "warmth": 0,
+      "draught": true,
+      "side": "groom"
+    },
+    {
+      "id": "T44",
+      "x": 42.0,
+      "y": 14.0,
+      "capacity": 10,
+      "wheelchair_spots": 2,
+      "warmth": 1,
+      "draught": false,
+      "side": "groom"
+    }
+  ],
+  "units": [
+    {
+      "id": "U001",
+      "label": "Kapoor Party 1",
+      "size": 5,
+      "needs": [
+        "elderly"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U002",
+      "label": "Mehta Party 2",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U003",
+      "label": "Sharma Party 3",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U004",
+      "label": "Verma Party 4",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U005",
+      "label": "Nair Party 5",
+      "size": 5,
+      "needs": [
+        "wheelchair"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U006",
+      "label": "Iyer Party 6",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U007",
+      "label": "Rao Party 7",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U008",
+      "label": "Patel Party 8",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U009",
+      "label": "Joshi Party 9",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U010",
+      "label": "Malhotra Party 10",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U011",
+      "label": "Bhatia Party 11",
+      "size": 1,
+      "needs": [
+        "elderly"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U012",
+      "label": "Sethi Party 12",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U013",
+      "label": "Khanna Party 13",
+      "size": 2,
+      "needs": [
+        "elderly"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U014",
+      "label": "Chopra Party 14",
+      "size": 4,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U015",
+      "label": "Bansal Party 15",
+      "size": 5,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U016",
+      "label": "Agarwal Party 16",
+      "size": 4,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U017",
+      "label": "Kulkarni Party 17",
+      "size": 4,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U018",
+      "label": "Deshmukh Party 18",
+      "size": 5,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U019",
+      "label": "Menon Party 19",
+      "size": 3,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U020",
+      "label": "Pillai Party 20",
+      "size": 5,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U021",
+      "label": "Reddy Party 21",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U022",
+      "label": "Gupta Party 22",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U023",
+      "label": "Saxena Party 23",
+      "size": 1,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U024",
+      "label": "Tiwari Party 24",
+      "size": 5,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U025",
+      "label": "Pandey Party 25",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U026",
+      "label": "Mishra Party 26",
+      "size": 5,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U027",
+      "label": "Chauhan Party 27",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U028",
+      "label": "Rathore Party 28",
+      "size": 5,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U029",
+      "label": "Singhal Party 29",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U030",
+      "label": "Goel Party 30",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U031",
+      "label": "Kapoor Party 31",
+      "size": 3,
+      "needs": [
+        "wheelchair"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U032",
+      "label": "Mehta Party 32",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U033",
+      "label": "Sharma Party 33",
+      "size": 4,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U034",
+      "label": "Verma Party 34",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U035",
+      "label": "Nair Party 35",
+      "size": 5,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U036",
+      "label": "Iyer Party 36",
+      "size": 5,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U037",
+      "label": "Rao Party 37",
+      "size": 2,
+      "needs": [
+        "elderly"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U038",
+      "label": "Patel Party 38",
+      "size": 2,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U039",
+      "label": "Joshi Party 39",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U040",
+      "label": "Malhotra Party 40",
+      "size": 3,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U041",
+      "label": "Bhatia Party 41",
+      "size": 2,
+      "needs": [
+        "wheelchair",
+        "elderly"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U042",
+      "label": "Sethi Party 42",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U043",
+      "label": "Khanna Party 43",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U044",
+      "label": "Chopra Party 44",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U045",
+      "label": "Bansal Party 45",
+      "size": 5,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U046",
+      "label": "Agarwal Party 46",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U047",
+      "label": "Kulkarni Party 47",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U048",
+      "label": "Deshmukh Party 48",
+      "size": 3,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U049",
+      "label": "Menon Party 49",
+      "size": 5,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U050",
+      "label": "Pillai Party 50",
+      "size": 3,
+      "needs": [
+        "wheelchair"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U051",
+      "label": "Reddy Party 51",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U052",
+      "label": "Gupta Party 52",
+      "size": 4,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U053",
+      "label": "Saxena Party 53",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U054",
+      "label": "Tiwari Party 54",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U055",
+      "label": "Pandey Party 55",
+      "size": 5,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U056",
+      "label": "Mishra Party 56",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U057",
+      "label": "Chauhan Party 57",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U058",
+      "label": "Rathore Party 58",
+      "size": 5,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U059",
+      "label": "Singhal Party 59",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U060",
+      "label": "Goel Party 60",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U061",
+      "label": "Kapoor Party 61",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U062",
+      "label": "Mehta Party 62",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U063",
+      "label": "Sharma Party 63",
+      "size": 4,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U064",
+      "label": "Verma Party 64",
+      "size": 3,
+      "needs": [
+        "elderly"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U065",
+      "label": "Nair Party 65",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U066",
+      "label": "Iyer Party 66",
+      "size": 4,
+      "needs": [
+        "elderly"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U067",
+      "label": "Rao Party 67",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U068",
+      "label": "Patel Party 68",
+      "size": 5,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U069",
+      "label": "Joshi Party 69",
+      "size": 2,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U070",
+      "label": "Malhotra Party 70",
+      "size": 2,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U071",
+      "label": "Bhatia Party 71",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U072",
+      "label": "Sethi Party 72",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U073",
+      "label": "Khanna Party 73",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U074",
+      "label": "Chopra Party 74",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U075",
+      "label": "Bansal Party 75",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U076",
+      "label": "Agarwal Party 76",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U077",
+      "label": "Kulkarni Party 77",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U078",
+      "label": "Deshmukh Party 78",
+      "size": 3,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U079",
+      "label": "Menon Party 79",
+      "size": 5,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U080",
+      "label": "Pillai Party 80",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U081",
+      "label": "Reddy Party 81",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U082",
+      "label": "Gupta Party 82",
+      "size": 1,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U083",
+      "label": "Saxena Party 83",
+      "size": 3,
+      "needs": [
+        "wheelchair"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U084",
+      "label": "Tiwari Party 84",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U085",
+      "label": "Pandey Party 85",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U086",
+      "label": "Mishra Party 86",
+      "size": 2,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U087",
+      "label": "Chauhan Party 87",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U088",
+      "label": "Rathore Party 88",
+      "size": 3,
+      "needs": [
+        "elderly"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U089",
+      "label": "Singhal Party 89",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U090",
+      "label": "Goel Party 90",
+      "size": 5,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U091",
+      "label": "Kapoor Party 91",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U092",
+      "label": "Mehta Party 92",
+      "size": 5,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U093",
+      "label": "Sharma Party 93",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U094",
+      "label": "Verma Party 94",
+      "size": 2,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U095",
+      "label": "Nair Party 95",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U096",
+      "label": "Iyer Party 96",
+      "size": 5,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U097",
+      "label": "Rao Party 97",
+      "size": 2,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U098",
+      "label": "Patel Party 98",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U099",
+      "label": "Joshi Party 99",
+      "size": 5,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U100",
+      "label": "Malhotra Party 100",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U101",
+      "label": "Bhatia Party 101",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U102",
+      "label": "Sethi Party 102",
+      "size": 2,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U103",
+      "label": "Khanna Party 103",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U104",
+      "label": "Chopra Party 104",
+      "size": 3,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U105",
+      "label": "Bansal Party 105",
+      "size": 4,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U106",
+      "label": "Agarwal Party 106",
+      "size": 4,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U107",
+      "label": "Kulkarni Party 107",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U108",
+      "label": "Deshmukh Party 108",
+      "size": 4,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U109",
+      "label": "Menon Party 109",
+      "size": 5,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U110",
+      "label": "Pillai Party 110",
+      "size": 3,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U111",
+      "label": "Reddy Party 111",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U112",
+      "label": "Gupta Party 112",
+      "size": 5,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U113",
+      "label": "Saxena Party 113",
+      "size": 2,
+      "needs": [
+        "wheelchair",
+        "elderly"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U114",
+      "label": "Tiwari Party 114",
+      "size": 4,
+      "needs": [
+        "elderly"
+      ],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U115",
+      "label": "Pandey Party 115",
+      "size": 3,
+      "needs": [
+        "wheelchair"
+      ],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U116",
+      "label": "Mishra Party 116",
+      "size": 3,
+      "needs": [
+        "wheelchair"
+      ],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U117",
+      "label": "Chauhan Party 117",
+      "size": 5,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    },
+    {
+      "id": "U118",
+      "label": "Rathore Party 118",
+      "size": 3,
+      "needs": [],
+      "side": "groom",
+      "status": "expected"
+    },
+    {
+      "id": "U119",
+      "label": "Singhal Party 119",
+      "size": 2,
+      "needs": [],
+      "side": "bride",
+      "status": "expected"
+    },
+    {
+      "id": "U120",
+      "label": "Goel Party 120",
+      "size": 5,
+      "needs": [],
+      "side": "shared",
+      "status": "expected"
+    }
+  ],
+  "rules": [
+    {
+      "id": "R01",
+      "type": "together",
+      "unit_ids": [
+        "U089",
+        "U026"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R02",
+      "type": "together",
+      "unit_ids": [
+        "U007",
+        "U030"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R03",
+      "type": "together",
+      "unit_ids": [
+        "U064",
+        "U001"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R04",
+      "type": "together",
+      "unit_ids": [
+        "U005",
+        "U010"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R05",
+      "type": "apart",
+      "unit_ids": [
+        "U060",
+        "U097"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R06",
+      "type": "apart",
+      "unit_ids": [
+        "U073",
+        "U098"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R07",
+      "type": "apart",
+      "unit_ids": [
+        "U075",
+        "U058"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R08",
+      "type": "apart",
+      "unit_ids": [
+        "U088",
+        "U119"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R09",
+      "type": "fixed_table",
+      "unit_ids": [
+        "U113"
+      ],
+      "hard": true,
+      "table_id": "T24",
+      "max_distance_m": null
+    },
+    {
+      "id": "R10",
+      "type": "fixed_table",
+      "unit_ids": [
+        "U073"
+      ],
+      "hard": true,
+      "table_id": "T15",
+      "max_distance_m": null
+    },
+    {
+      "id": "R11",
+      "type": "fixed_table",
+      "unit_ids": [
+        "U083"
+      ],
+      "hard": true,
+      "table_id": "T03",
+      "max_distance_m": null
+    },
+    {
+      "id": "R12",
+      "type": "fixed_table",
+      "unit_ids": [
+        "U082"
+      ],
+      "hard": false,
+      "table_id": "T31",
+      "max_distance_m": null
+    },
+    {
+      "id": "R13",
+      "type": "avoid_draught",
+      "unit_ids": [
+        "U093"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R14",
+      "type": "avoid_draught",
+      "unit_ids": [
+        "U048"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R15",
+      "type": "avoid_draught",
+      "unit_ids": [
+        "U094"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R16",
+      "type": "avoid_draught",
+      "unit_ids": [
+        "U047"
+      ],
+      "hard": false,
+      "table_id": null,
+      "max_distance_m": null
+    },
+    {
+      "id": "R17",
+      "type": "near",
+      "unit_ids": [
+        "U057",
+        "U081"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": 6.2
+    },
+    {
+      "id": "R18",
+      "type": "near",
+      "unit_ids": [
+        "U008",
+        "U046"
+      ],
+      "hard": true,
+      "table_id": null,
+      "max_distance_m": 6.2
+    },
+    {
+      "id": "R19",
+      "type": "near",
+      "unit_ids": [
+        "U008",
+        "U048"
+      ],
+      "hard": false,
+      "table_id": null,
+      "max_distance_m": 6.2
+    },
+    {
+      "id": "R20",
+      "type": "near",
+      "unit_ids": [
+        "U107",
+        "U037"
+      ],
+      "hard": false,
+      "table_id": null,
+      "max_distance_m": 6.2
+    }
+  ],
+  "plan": {
+    "version": 1,
+    "assignments": [
+      [
+        "U001",
+        "T39"
+      ],
+      [
+        "U002",
+        "T05"
+      ],
+      [
+        "U003",
+        "T04"
+      ],
+      [
+        "U004",
+        "T09"
+      ],
+      [
+        "U005",
+        "T24"
+      ],
+      [
+        "U006",
+        "T17"
+      ],
+      [
+        "U007",
+        "T23"
+      ],
+      [
+        "U008",
+        "T20"
+      ],
+      [
+        "U009",
+        "T05"
+      ],
+      [
+        "U010",
+        "T24"
+      ],
+      [
+        "U011",
+        "T28"
+      ],
+      [
+        "U012",
+        "T11"
+      ],
+      [
+        "U013",
+        "T12"
+      ],
+      [
+        "U014",
+        "T27"
+      ],
+      [
+        "U015",
+        "T06"
+      ],
+      [
+        "U016",
+        "T23"
+      ],
+      [
+        "U017",
+        "T05"
+      ],
+      [
+        "U018",
+        "T34"
+      ],
+      [
+        "U019",
+        "T40"
+      ],
+      [
+        "U020",
+        "T38"
+      ],
+      [
+        "U021",
+        "T19"
+      ],
+      [
+        "U022",
+        "T11"
+      ],
+      [
+        "U023",
+        "T26"
+      ],
+      [
+        "U024",
+        "T38"
+      ],
+      [
+        "U025",
+        "T29"
+      ],
+      [
+        "U026",
+        "T01"
+      ],
+      [
+        "U027",
+        "T25"
+      ],
+      [
+        "U028",
+        "T17"
+      ],
+      [
+        "U029",
+        "T09"
+      ],
+      [
+        "U030",
+        "T23"
+      ],
+      [
+        "U031",
+        "T26"
+      ],
+      [
+        "U032",
+        "T35"
+      ],
+      [
+        "U033",
+        "T14"
+      ],
+      [
+        "U034",
+        "T40"
+      ],
+      [
+        "U035",
+        "T07"
+      ],
+      [
+        "U036",
+        "T40"
+      ],
+      [
+        "U037",
+        "T28"
+      ],
+      [
+        "U038",
+        "T39"
+      ],
+      [
+        "U039",
+        "T14"
+      ],
+      [
+        "U040",
+        "T22"
+      ],
+      [
+        "U041",
+        "T17"
+      ],
+      [
+        "U042",
+        "T27"
+      ],
+      [
+        "U043",
+        "T12"
+      ],
+      [
+        "U044",
+        "T03"
+      ],
+      [
+        "U045",
+        "T13"
+      ],
+      [
+        "U046",
+        "T10"
+      ],
+      [
+        "U047",
+        "T20"
+      ],
+      [
+        "U048",
+        "T32"
+      ],
+      [
+        "U049",
+        "T21"
+      ],
+      [
+        "U050",
+        "T28"
+      ],
+      [
+        "U051",
+        "T26"
+      ],
+      [
+        "U052",
+        "T13"
+      ],
+      [
+        "U053",
+        "T43"
+      ],
+      [
+        "U054",
+        "T31"
+      ],
+      [
+        "U055",
+        "T08"
+      ],
+      [
+        "U056",
+        "T44"
+      ],
+      [
+        "U057",
+        "T02"
+      ],
+      [
+        "U058",
+        "T29"
+      ],
+      [
+        "U059",
+        "T32"
+      ],
+      [
+        "U060",
+        "T42"
+      ],
+      [
+        "U061",
+        "T37"
+      ],
+      [
+        "U062",
+        "T35"
+      ],
+      [
+        "U063",
+        "T33"
+      ],
+      [
+        "U064",
+        "T39"
+      ],
+      [
+        "U065",
+        "T05"
+      ],
+      [
+        "U066",
+        "T04"
+      ],
+      [
+        "U067",
+        "T35"
+      ],
+      [
+        "U068",
+        "T31"
+      ],
+      [
+        "U069",
+        "T06"
+      ],
+      [
+        "U070",
+        "T41"
+      ],
+      [
+        "U071",
+        "T27"
+      ],
+      [
+        "U072",
+        "T36"
+      ],
+      [
+        "U073",
+        "T15"
+      ],
+      [
+        "U074",
+        "T42"
+      ],
+      [
+        "U075",
+        "T42"
+      ],
+      [
+        "U076",
+        "T04"
+      ],
+      [
+        "U077",
+        "T02"
+      ],
+      [
+        "U078",
+        "T18"
+      ],
+      [
+        "U079",
+        "T30"
+      ],
+      [
+        "U080",
+        "T11"
+      ],
+      [
+        "U081",
+        "T14"
+      ],
+      [
+        "U082",
+        "T31"
+      ],
+      [
+        "U083",
+        "T03"
+      ],
+      [
+        "U084",
+        "T15"
+      ],
+      [
+        "U085",
+        "T36"
+      ],
+      [
+        "U086",
+        "T25"
+      ],
+      [
+        "U087",
+        "T37"
+      ],
+      [
+        "U088",
+        "T06"
+      ],
+      [
+        "U089",
+        "T01"
+      ],
+      [
+        "U090",
+        "T25"
+      ],
+      [
+        "U091",
+        "T18"
+      ],
+      [
+        "U092",
+        "T07"
+      ],
+      [
+        "U093",
+        "T37"
+      ],
+      [
+        "U094",
+        "T33"
+      ],
+      [
+        "U095",
+        "T18"
+      ],
+      [
+        "U096",
+        "T10"
+      ],
+      [
+        "U097",
+        "T18"
+      ],
+      [
+        "U098",
+        "T43"
+      ],
+      [
+        "U099",
+        "T12"
+      ],
+      [
+        "U100",
+        "T01"
+      ],
+      [
+        "U101",
+        "T09"
+      ],
+      [
+        "U102",
+        "T43"
+      ],
+      [
+        "U103",
+        "T20"
+      ],
+      [
+        "U104",
+        "T02"
+      ],
+      [
+        "U105",
+        "T21"
+      ],
+      [
+        "U106",
+        "T32"
+      ],
+      [
+        "U107",
+        "T16"
+      ],
+      [
+        "U108",
+        "T36"
+      ],
+      [
+        "U109",
+        "T30"
+      ],
+      [
+        "U110",
+        "T15"
+      ],
+      [
+        "U111",
+        "T35"
+      ],
+      [
+        "U112",
+        "T34"
+      ],
+      [
+        "U113",
+        "T24"
+      ],
+      [
+        "U114",
+        "T19"
+      ],
+      [
+        "U115",
+        "T26"
+      ],
+      [
+        "U116",
+        "T28"
+      ],
+      [
+        "U117",
+        "T03"
+      ],
+      [
+        "U118",
+        "T33"
+      ],
+      [
+        "U119",
+        "T37"
+      ],
+      [
+        "U120",
+        "T08"
+      ]
+    ],
+    "moved": [],
+    "stats": {
+      "total_guests": 400,
+      "total_units": 120,
+      "tables_used": 44,
+      "witness_max_t44_used": 4
+    }
+  }
+}

@@ -7,6 +7,13 @@ Parameters:
     Type: String
     Default: /shaadi-seating/planner-passcode
     Description: SSM SecureString parameter name for planner/usher passcode (created manually)
+  AmplifyOrigin:
+    Type: String
+    Default: ""
+    Description: Optional Amplify HTTPS origin (e.g. https://main.xxxx.amplifyapp.com)
+
+Conditions:
+  HasAmplifyOrigin: !Not [!Equals [!Ref AmplifyOrigin, ""]]
 
 Globals:
   Function:
@@ -14,6 +21,27 @@ Globals:
     MemorySize: 128
 
 Resources:
+  ShaadiHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: !If
+          - HasAmplifyOrigin
+          - - http://localhost:5173
+            - http://127.0.0.1:5173
+            - !Ref AmplifyOrigin
+          - - http://localhost:5173
+            - http://127.0.0.1:5173
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - X-Planner-Passcode
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
   SeatingTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -94,26 +122,37 @@ Resources:
         Health:
           Type: HttpApi
           Properties:
+            ApiId: !Ref ShaadiHttpApi
             Path: /health
             Method: get
         UploadGuests:
           Type: HttpApi
           Properties:
+            ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/guests
             Method: post
+        GetOverview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/overview
+            Method: get
         GetPlan:
           Type: HttpApi
           Properties:
+            ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/plan
             Method: get
         StartSolve:
           Type: HttpApi
           Properties:
+            ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/solve
             Method: post
         GetSolveStatus:
           Type: HttpApi
           Properties:
+            ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/solve/{runId}
             Method: get
 
@@ -238,7 +277,7 @@ Resources:
 Outputs:
   ApiUrl:
     Description: HTTP API endpoint URL
-    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+    Value: !Sub "https://${ShaadiHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
   TableName:
     Description: DynamoDB table name
     Value: !Ref SeatingTable

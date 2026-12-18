@@ -173,8 +173,53 @@ def _handle_get_solve_status(event_id: str, run_id: str) -> dict[str, Any]:
     return _json_response(200, result)
 
 
+def _handle_get_overview(event_id: str) -> dict[str, Any]:
+    """Return event tables, units (without guest codes), rules, and latest plan."""
+    import boto3
+    from boto3.dynamodb.conditions import Key
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    items: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(pk)}
+    while True:
+        resp = ddb_table.query(**kwargs)
+        items.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+    tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+    units = [
+        {k: v for k, v in from_ddb(i["data"]).items() if k != "code"}
+        for i in items
+        if str(i["SK"]).startswith("UNIT#")
+    ]
+    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+
+    if not tables and not units:
+        return _json_response(404, {"error": f"Event '{event_id}' not found"})
+
+    plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
+    latest_plan = None
+    if plan_items:
+        latest = max(plan_items, key=lambda it: int(it["version"]))
+        latest_plan = from_ddb(latest.get("data", latest))
+
+    return _json_response(
+        200,
+        {
+            "eventId": event_id,
+            "tables": tables,
+            "units": units,
+            "rules": rules,
+            "plan": latest_plan,
+        },
+    )
+
+
 def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
-    """HTTP API Lambda router for health, guests upload, plan retrieval, and solve workflow."""
+    """HTTP API Lambda router for health, guests upload, overview, plan, and solve workflow."""
     http = event.get("requestContext", {}).get("http", {})
     method = http.get("method") or event.get("httpMethod", "GET")
     path = http.get("path") or event.get("path", "/health")
@@ -193,6 +238,9 @@ def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
 
     if method == "POST" and path.endswith("/guests"):
         return _handle_upload_guests(event_id, event.get("body") or "")
+
+    if method == "GET" and path.endswith("/overview"):
+        return _handle_get_overview(event_id)
 
     if method == "GET" and path.endswith("/plan"):
         return _handle_get_plan(event_id)

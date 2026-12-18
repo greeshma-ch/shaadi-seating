@@ -1,0 +1,53 @@
+export interface Table {
+  id: string;
+  x: number;
+  y: number;
+  capacity: number;
+  wheelchair_spots: number;
+  warmth: number;
+  draught: boolean;
+  side: string;
+}
+
+export interface Unit {
+  id: string;
+  label: string;
+  size: number;
+  needs: Array<"wheelchair" | "elderly">;
+  side: string;
+  status: "expected" | "arrived";
+}
+
+export interface Rule {
+  id: string;
+  type: "apart" | "together" | "avoid_draught" | "fixed_table" | "near";
+  unit_ids: string[];
+  hard: boolean;
+  table_id?: string | null;
+  max_distance_m?: number | null;
+}
+
+export interface Plan {
+  version: number;
+  assignments: Array<[string, string]>;
+  moved: string[];
+  stats: Record<string, unknown>;
+}
+
+export interface EventOverview {
+  eventId: string;
+  tables: Table[];
+  units: Unit[];
+  rules: Rule[];
+  plan: Plan | null;
+}
+
+export interface SolveStatusResponse {
+  eventId: string;
+  runId: string;
+  executionStatus: "RUNNING" | "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "ABORTED";
+  runStatus: "saved" | "infeasible" | "timeout" | "failed" | "stale" | "optimal" | "feasible" | null;
+  savedVersion?: number | null;
+  conflicts?: string[];
+  stats?: Record<string, unknown>;
+}
