@@ -180,6 +180,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
+      MemorySize: 512
       CodeUri: functions/validate/
       Handler: app.lambda_handler
       Environment:
@@ -219,6 +220,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
+      MemorySize: 512
       CodeUri: functions/verify/
       Handler: app.lambda_handler
       Layers:
@@ -239,6 +241,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
+      MemorySize: 512
       CodeUri: functions/save/
       Handler: app.lambda_handler
       Layers:
@@ -260,6 +263,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
+      MemorySize: 512
       CodeUri: functions/explain/
       Handler: app.lambda_handler
       Environment:

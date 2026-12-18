@@ -3,21 +3,22 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import boto3
+from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
+
 from core.ddb import from_ddb, to_ddb
+
+_DDB_TABLE = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
 
 
 def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     """Save verified plan as basePlanVersion + 1 using a DynamoDB conditional write."""
-    import boto3
-    from boto3.dynamodb.conditions import Key
-    from botocore.exceptions import ClientError
-
     event_id = str(payload["eventId"])
     run_id = str(payload["runId"])
-    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     pk = f"EVENT#{event_id}"
 
-    run_resp = ddb_table.get_item(Key={"PK": pk, "SK": f"RUN#{run_id}"})
+    run_resp = _DDB_TABLE.get_item(Key={"PK": pk, "SK": f"RUN#{run_id}"})
     run_item = run_resp.get("Item")
     if not run_item or not run_item.get("valid") or not run_item.get("plan"):
         raise ValueError(f"Run '{run_id}' is not verified and cannot be saved")
@@ -25,7 +26,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     base_version = int(run_item.get("basePlanVersion", 0))
     next_version = base_version + 1
 
-    latest_resp = ddb_table.query(
+    latest_resp = _DDB_TABLE.query(
         KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("PLAN#"),
         ScanIndexForward=False,
         Limit=1,
@@ -34,7 +35,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     latest_version = int(latest_items[0]["version"]) if latest_items else 0
 
     if latest_version != base_version:
-        ddb_table.update_item(
+        _DDB_TABLE.update_item(
             Key={"PK": pk, "SK": f"RUN#{run_id}"},
             UpdateExpression="SET #s = :s",
             ExpressionAttributeNames={"#s": "status"},
@@ -51,18 +52,16 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     plan_data = from_ddb(dict(run_item["plan"]))
     plan_data["version"] = next_version
 
-    # Compute movedDetails and addedUnits by comparing N+1 against N
     moved_details: list[dict[str, Any]] = []
     added_units: list[dict[str, Any]] = []
     guests_moved = 0
     if base_version > 0:
-        base_resp = ddb_table.get_item(Key={"PK": pk, "SK": f"PLAN#{base_version:06d}"})
+        base_resp = _DDB_TABLE.get_item(Key={"PK": pk, "SK": f"PLAN#{base_version:06d}"})
         base_data = from_ddb((base_resp.get("Item") or {}).get("data", {}))
         prev_map = {str(u): str(t) for u, t in base_data.get("assignments", [])}
         curr_map = {str(u): str(t) for u, t in plan_data.get("assignments", [])}
 
-        # Load unit labels & sizes for clear server-side reporting
-        units_resp = ddb_table.query(
+        units_resp = _DDB_TABLE.query(
             KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("UNIT#"),
         )
         unit_info = {
@@ -95,7 +94,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
         plan_data["stats"] = stats
 
     try:
-        ddb_table.put_item(
+        _DDB_TABLE.put_item(
             Item=to_ddb(
                 {
                     "PK": pk,
@@ -109,7 +108,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
         )
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            ddb_table.update_item(
+            _DDB_TABLE.update_item(
                 Key={"PK": pk, "SK": f"RUN#{run_id}"},
                 UpdateExpression="SET #s = :s",
                 ExpressionAttributeNames={"#s": "status"},
@@ -123,7 +122,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
             }
         raise
 
-    ddb_table.update_item(
+    _DDB_TABLE.update_item(
         Key={"PK": pk, "SK": f"RUN#{run_id}"},
         UpdateExpression="SET #s = :s, stage = :st, savedVersion = :sv, movedDetails = :md, addedUnits = :au, guestsMoved = :gm",
         ExpressionAttributeNames={"#s": "status"},

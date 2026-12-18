@@ -3,19 +3,20 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import boto3
+
+_DDB_TABLE = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+
 
 def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     """Record terminal infeasible, timeout, or failed status on RUN#<runId>."""
-    import boto3
-
     event_id = str(payload["eventId"])
     run_id = str(payload["runId"])
     mode = str(payload.get("mode", "infeasible"))
-    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     pk = f"EVENT#{event_id}"
 
     if mode == "timeout":
-        ddb_table.update_item(
+        _DDB_TABLE.update_item(
             Key={"PK": pk, "SK": f"RUN#{run_id}"},
             UpdateExpression="SET #s = :s",
             ExpressionAttributeNames={"#s": "status"},
@@ -25,7 +26,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
 
     if mode == "failed":
         error_info = str(payload.get("error", "Task execution failed"))
-        ddb_table.update_item(
+        _DDB_TABLE.update_item(
             Key={"PK": pk, "SK": f"RUN#{run_id}"},
             UpdateExpression="SET #s = :s, #e = :e",
             ExpressionAttributeNames={"#s": "status", "#e": "error"},
@@ -33,10 +34,9 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
         )
         return {"eventId": event_id, "runId": run_id, "status": "failed", "error": error_info}
 
-    # Default: infeasible
-    run_resp = ddb_table.get_item(Key={"PK": pk, "SK": f"RUN#{run_id}"})
+    run_resp = _DDB_TABLE.get_item(Key={"PK": pk, "SK": f"RUN#{run_id}"})
     conflicts = list((run_resp.get("Item") or {}).get("conflicts", []))
-    ddb_table.update_item(
+    _DDB_TABLE.update_item(
         Key={"PK": pk, "SK": f"RUN#{run_id}"},
         UpdateExpression="SET #s = :s",
         ExpressionAttributeNames={"#s": "status"},
