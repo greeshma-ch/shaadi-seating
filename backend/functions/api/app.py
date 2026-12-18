@@ -308,8 +308,11 @@ def _handle_delete_unit(event_id: str, unit_id: str) -> dict[str, Any]:
 
 
 def _handle_demo_fill(event_id: str) -> dict[str, Any]:
+    """Add U_FILL_ units and seat them directly in a verified new plan version."""
     import boto3
     from boto3.dynamodb.conditions import Key
+    from core.models import Event, Plan
+    from core.verifier import verify_plan
 
     ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     pk = f"EVENT#{event_id}"
@@ -324,65 +327,166 @@ def _handle_demo_fill(event_id: str) -> dict[str, Any]:
 
     tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
     units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
     if not tables:
         return _json_response(404, {"error": f"Event '{event_id}' not found"})
 
     plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
+    if not plan_items:
+        return _json_response(400, {"error": "Solve an initial plan before adding demo filler"})
+
+    latest_item = max(plan_items, key=lambda it: int(it["version"]))
+    base_version = int(latest_item["version"])
+    prev_plan = Plan.from_dict(from_ddb(latest_item["data"]))
+
     used = {t["id"]: 0 for t in tables}
-    if plan_items:
-        latest = max(plan_items, key=lambda it: int(it["version"]))
-        unit_sizes = {u["id"]: int(u["size"]) for u in units}
-        for uid, tid in from_ddb(latest["data"]).get("assignments", []):
-            if tid in used and uid in unit_sizes:
-                used[tid] += unit_sizes[uid]
+    unit_sizes = {u["id"]: int(u["size"]) for u in units}
+    for uid, tid in prev_plan.assignments:
+        if tid in used and uid in unit_sizes:
+            used[tid] += unit_sizes[uid]
+
+    total_cap = sum(int(t["capacity"]) for t in tables)
+    total_used = sum(used.values())
+    if total_cap - total_used < 6:
+        return _json_response(400, {"error": "Not enough free seats overall for a family of 6"})
 
     added: list[dict[str, Any]] = []
+    new_assignments = list(prev_plan.assignments)
     existing_ids = {u["id"] for u in units}
-    with ddb_table.batch_writer() as batch:
-        for t in tables:
-            tid = t["id"]
-            free = int(t["capacity"]) - used[tid]
-            idx = 1
-            while free >= 6:
-                size = min(3, free - 3) if free >= 4 else 1
-                uid = f"U_FILL_{tid}_{idx}"
-                idx += 1
-                if uid in existing_ids:
-                    free -= size
-                    continue
-                unit_data = {
-                    "id": uid,
-                    "label": f"Demo Filler ({tid})",
-                    "size": size,
-                    "needs": [],
-                    "side": "shared",
-                    "code": "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6)),
-                    "status": "expected",
-                }
-                batch.put_item(Item=to_ddb({"PK": pk, "SK": f"UNIT#{uid}", "data": unit_data}))
-                added.append(_strip_code(unit_data))
-                existing_ids.add(uid)
-                free -= size
 
-    return _json_response(200, {"eventId": event_id, "added": added})
+    for t in tables:
+        tid = t["id"]
+        free = int(t["capacity"]) - used[tid]
+        idx = 1
+        while free >= 6:
+            # Leave >= 3 free seats on this table and >= 6 overall
+            max_allowed = (total_cap - total_used) - 6
+            if max_allowed <= 0:
+                break
+            size = min(3, free - 3, max_allowed)
+            if size < 1:
+                size = min(free - 5, max_allowed)
+            if size < 1:
+                break
+            uid = f"U_FILL_{tid}_{idx}"
+            idx += 1
+            if uid in existing_ids:
+                continue
+            unit_data = {
+                "id": uid,
+                "label": f"Demo Filler ({tid})",
+                "size": size,
+                "needs": [],
+                "side": "shared",
+                "code": "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6)),
+                "status": "expected",
+            }
+            added.append(unit_data)
+            units.append(unit_data)
+            new_assignments.append((uid, tid))
+            existing_ids.add(uid)
+            used[tid] += size
+            total_used += size
+            free -= size
+
+    if not added:
+        return _json_response(200, {"eventId": event_id, "added": [], "version": base_version})
+
+    next_version = base_version + 1
+    new_plan = Plan(
+        version=next_version,
+        assignments=new_assignments,
+        moved=[],
+        stats={**prev_plan.stats, "demo_filler": True},
+    )
+    event_obj = Event.from_dict({"id": event_id, "tables": tables, "units": units, "rules": rules})
+    violations = verify_plan(event_obj, new_plan, previous_plan=prev_plan)
+    if violations:
+        return _json_response(400, {"error": f"Demo filler plan failed verification: {violations[0].message}"})
+
+    with ddb_table.batch_writer() as batch:
+        for u in added:
+            batch.put_item(Item=to_ddb({"PK": pk, "SK": f"UNIT#{u['id']}", "data": u}))
+
+    ddb_table.put_item(
+        Item=to_ddb(
+            {
+                "PK": pk,
+                "SK": f"PLAN#{next_version:06d}",
+                "version": next_version,
+                "data": new_plan.to_dict(),
+            }
+        ),
+        ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+    )
+
+    return _json_response(
+        200,
+        {"eventId": event_id, "added": [_strip_code(u) for u in added], "version": next_version},
+    )
 
 
 def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
+    """Remove all U_FILL_ units and save a verified plan version without them."""
     import boto3
     from boto3.dynamodb.conditions import Key
+    from core.models import Event, Plan
+    from core.verifier import verify_plan
 
     ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     pk = f"EVENT#{event_id}"
-    resp = ddb_table.query(
-        KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("UNIT#U_FILL_"),
-    )
-    deleted: list[str] = []
-    with ddb_table.batch_writer() as batch:
-        for item in resp.get("Items", []):
-            batch.delete_item(Key={"PK": pk, "SK": item["SK"]})
-            deleted.append(str(item["SK"]).removeprefix("UNIT#"))
+    items: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(pk)}
+    while True:
+        resp = ddb_table.query(**kwargs)
+        items.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
-    return _json_response(200, {"eventId": event_id, "deleted": deleted})
+    tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+    all_units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+    filler_ids = {u["id"] for u in all_units if str(u["id"]).startswith("U_FILL_")}
+
+    with ddb_table.batch_writer() as batch:
+        for uid in filler_ids:
+            batch.delete_item(Key={"PK": pk, "SK": f"UNIT#{uid}"})
+
+    remaining_units = [u for u in all_units if u["id"] not in filler_ids]
+    remaining_ids = {u["id"] for u in remaining_units}
+    plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
+    new_version = None
+    if plan_items and filler_ids:
+        latest_item = max(plan_items, key=lambda it: int(it["version"]))
+        base_version = int(latest_item["version"])
+        prev_plan = Plan.from_dict(from_ddb(latest_item["data"]))
+        filtered_assignments = [(u, t) for u, t in prev_plan.assignments if u in remaining_ids]
+        next_version = base_version + 1
+        new_plan = Plan(
+            version=next_version,
+            assignments=filtered_assignments,
+            moved=[],
+            stats={k: v for k, v in prev_plan.stats.items() if k != "demo_filler"},
+        )
+        event_obj = Event.from_dict({"id": event_id, "tables": tables, "units": remaining_units, "rules": rules})
+        violations = verify_plan(event_obj, new_plan, previous_plan=prev_plan)
+        if violations:
+            return _json_response(400, {"error": f"Filler removal failed verification: {violations[0].message}"})
+        ddb_table.put_item(
+            Item=to_ddb(
+                {
+                    "PK": pk,
+                    "SK": f"PLAN#{next_version:06d}",
+                    "version": next_version,
+                    "data": new_plan.to_dict(),
+                }
+            ),
+            ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+        )
+        new_version = next_version
+
+    return _json_response(200, {"eventId": event_id, "deleted": sorted(filler_ids), "version": new_version})
 
 
 def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:

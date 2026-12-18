@@ -104,21 +104,26 @@ def test_add_and_delete_late_unit_validation_and_idempotency(monkeypatch) -> Non
     assert ("EVENT#ev1", "PLAN#000001") in store
 
 
-def test_demo_fill_and_removal(monkeypatch) -> None:
+def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypatch) -> None:
     monkeypatch.setattr(api_app, "_CACHED_PASSCODE", "secret-pass")
     monkeypatch.setenv("TABLE_NAME", "tbl")
     store: dict = {}
     _install_fake_boto3(monkeypatch, store)
     headers = {"X-Planner-Passcode": "secret-pass"}
 
-    ev, plan = generate_event(42)
+    verify_mod = _load_module("verify_df", _REPO_ROOT / "backend" / "functions" / "verify" / "app.py")
+    save_mod = _load_module("save_df", _REPO_ROOT / "backend" / "functions" / "save" / "app.py")
+
+    ev, witness = generate_event(42)
     pk = f"EVENT#{ev.id}"
     for t in ev.tables:
         store[(pk, f"TABLE#{t.id}")] = {"PK": pk, "SK": f"TABLE#{t.id}", "data": t.to_dict()}
     for u in ev.units:
         store[(pk, f"UNIT#{u.id}")] = {"PK": pk, "SK": f"UNIT#{u.id}", "data": u.to_dict()}
-    store[(pk, "PLAN#000001")] = {"PK": pk, "SK": "PLAN#000001", "version": 1, "data": plan.to_dict()}
+    # Seed witness plan v1 (which leaves 6 free seats on T44)
+    store[(pk, "PLAN#000001")] = {"PK": pk, "SK": "PLAN#000001", "version": 1, "data": witness.to_dict()}
 
+    # Add demo filler -> creates verified plan v2 directly with no table having >= 6 free seats
     fill_resp = api_app.lambda_handler(
         {
             "requestContext": {"http": {"method": "POST", "path": f"/events/{ev.id}/demo-fill"}},
@@ -127,10 +132,51 @@ def test_demo_fill_and_removal(monkeypatch) -> None:
         },
         None,
     )
-    assert fill_resp.statusCode if hasattr(fill_resp, "statusCode") else fill_resp["statusCode"] == 200
-    added = json.loads(fill_resp["body"])["added"]
-    assert len(added) >= 1
-    assert all(u["id"].startswith("U_FILL_") for u in added)
+    assert fill_resp["statusCode"] == 200
+    fill_body = json.loads(fill_resp["body"])
+    assert fill_body["version"] == 2
+    assert len(fill_body["added"]) >= 1
+    assert all(u["id"].startswith("U_FILL_") for u in fill_body["added"])
+
+    plan_v2 = Plan.from_dict(store[(pk, "PLAN#000002")]["data"])
+    all_units_v2 = [Unit.from_dict(v["data"]) for (p, sk), v in store.items() if p == pk and sk.startswith("UNIT#")]
+    unit_sizes_v2 = {u.id: u.size for u in all_units_v2}
+    used_v2 = {t.id: 0 for t in ev.tables}
+    for uid, tid in plan_v2.assignments:
+        used_v2[tid] += unit_sizes_v2[uid]
+    assert all(t.capacity - used_v2[t.id] < 6 for t in ev.tables)
+    assert sum(t.capacity - used_v2[t.id] for t in ev.tables) >= 6
+
+    # Adding late family of 6 now forces at least 1 guest moved and 0 violations
+    add_resp = api_app.lambda_handler(
+        {
+            "requestContext": {"http": {"method": "POST", "path": f"/events/{ev.id}/units"}},
+            "pathParameters": {"id": ev.id},
+            "headers": headers,
+            "body": json.dumps({"label": "Late Six", "size": 6, "needs": [], "requestId": "df-late6"}),
+        },
+        None,
+    )
+    assert add_resp["statusCode"] == 201
+    late_id = json.loads(add_resp["body"])["unit"]["id"]
+
+    s3 = solver_handler({"eventId": ev.id, "runId": "run-3"}, None)
+    assert s3["status"] in ("optimal", "feasible")
+    assert verify_mod.lambda_handler({"eventId": ev.id, "runId": "run-3", "status": s3["status"]}, None)["valid"] is True
+    save_v3 = save_mod.lambda_handler({"eventId": ev.id, "runId": "run-3"}, None)
+    assert save_v3["status"] == "saved"
+    assert save_v3["guestsMoved"] >= 1
+
+    # Remove late unit + remove demo filler -> saves v4 without filler, and new solve works
+    del_late = api_app.lambda_handler(
+        {
+            "requestContext": {"http": {"method": "DELETE", "path": f"/events/{ev.id}/units/{late_id}"}},
+            "pathParameters": {"id": ev.id, "unitId": late_id},
+            "headers": headers,
+        },
+        None,
+    )
+    assert del_late["statusCode"] == 200
 
     rem_resp = api_app.lambda_handler(
         {
@@ -141,7 +187,12 @@ def test_demo_fill_and_removal(monkeypatch) -> None:
         None,
     )
     assert rem_resp["statusCode"] == 200
-    assert not any(sk.startswith("UNIT#U_FILL_") for (_, sk) in store)
+    assert json.loads(rem_resp["body"])["version"] == 4
+    assert not any(sk.startswith("UNIT#U_FILL_") or sk.startswith("UNIT#U_LATE_") for (_, sk) in store)
+
+    s5 = solver_handler({"eventId": ev.id, "runId": "run-5"}, None)
+    assert s5["status"] in ("optimal", "feasible")
+    assert verify_mod.lambda_handler({"eventId": ev.id, "runId": "run-5", "status": s5["status"]}, None)["valid"] is True
 
 
 def test_late_family_forces_moves_while_arrived_unit_stays_put(monkeypatch) -> None:
