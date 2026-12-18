@@ -308,7 +308,7 @@ def _handle_delete_unit(event_id: str, unit_id: str) -> dict[str, Any]:
 
 
 def _handle_demo_fill(event_id: str) -> dict[str, Any]:
-    """Add U_FILL_ units and seat them directly in a verified new plan version."""
+    """Add pinned U_FILL_ units + R_FILL_ fixed_table rules so a late family of 6 forces >=2 real moves."""
     import boto3
     from boto3.dynamodb.conditions import Key
     from core.models import Event, Plan
@@ -339,57 +339,124 @@ def _handle_demo_fill(event_id: str) -> dict[str, Any]:
     base_version = int(latest_item["version"])
     prev_plan = Plan.from_dict(from_ddb(latest_item["data"]))
 
+    unit_by_id = {u["id"]: u for u in units}
     used = {t["id"]: 0 for t in tables}
-    unit_sizes = {u["id"]: int(u["size"]) for u in units}
+    movable_at: dict[str, list[dict[str, Any]]] = {t["id"]: [] for t in tables}
+    fixed_unit_ids = {
+        uid
+        for r in rules
+        if r.get("hard") and r.get("type") == "fixed_table"
+        for uid in r.get("unit_ids", [])
+    }
+
     for uid, tid in prev_plan.assignments:
-        if tid in used and uid in unit_sizes:
-            used[tid] += unit_sizes[uid]
+        if tid in used and uid in unit_by_id:
+            u = unit_by_id[uid]
+            used[tid] += int(u["size"])
+            if u.get("status") != "arrived" and uid not in fixed_unit_ids and not uid.startswith("U_FILL_"):
+                movable_at[tid].append(u)
 
     total_cap = sum(int(t["capacity"]) for t in tables)
     total_used = sum(used.values())
     if total_cap - total_used < 6:
         return _json_response(400, {"error": "Not enough free seats overall for a family of 6"})
 
-    added: list[dict[str, Any]] = []
-    new_assignments = list(prev_plan.assignments)
-    existing_ids = {u["id"] for u in units}
-
+    # Choose target table T* where 2 small movable real families can vacate to reach 6 free seats.
+    target_tid: str | None = None
+    best_score = 10**9
     for t in tables:
         tid = t["id"]
         free = int(t["capacity"]) - used[tid]
-        idx = 1
-        while free >= 6:
-            # Leave >= 3 free seats on this table and >= 6 overall
-            max_allowed = (total_cap - total_used) - 6
-            if max_allowed <= 0:
-                break
-            size = min(3, free - 3, max_allowed)
-            if size < 1:
-                size = min(free - 5, max_allowed)
-            if size < 1:
-                break
-            uid = f"U_FILL_{tid}_{idx}"
-            idx += 1
-            if uid in existing_ids:
-                continue
-            unit_data = {
-                "id": uid,
-                "label": f"Demo Filler ({tid})",
-                "size": size,
-                "needs": [],
-                "side": "shared",
-                "code": "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6)),
-                "status": "expected",
-            }
-            added.append(unit_data)
-            units.append(unit_data)
-            new_assignments.append((uid, tid))
-            existing_ids.add(uid)
-            used[tid] += size
-            total_used += size
-            free -= size
+        movs = sorted(movable_at[tid], key=lambda u: int(u["size"]))
+        if len(movs) < 2:
+            continue
+        two_sum = int(movs[0]["size"]) + int(movs[1]["size"])
+        if free + two_sum >= 6 and two_sum < best_score:
+            best_score = two_sum
+            target_tid = tid
 
-    if not added:
+    # Reserve two landing pockets on tables != target_tid for the 2 moving families.
+    reserved_pockets: set[str] = set()
+    if target_tid is not None:
+        movs = sorted(movable_at[target_tid], key=lambda u: int(u["size"]))
+        needed_pockets = [int(movs[0]["size"]), int(movs[1]["size"])]
+        for need_sz in needed_pockets:
+            for t in tables:
+                tid = t["id"]
+                if tid == target_tid or tid in reserved_pockets:
+                    continue
+                free = int(t["capacity"]) - used[tid]
+                if need_sz <= free < 6:
+                    reserved_pockets.add(tid)
+                    break
+
+    added_units: list[dict[str, Any]] = []
+    added_rules: list[dict[str, Any]] = []
+    new_assignments = list(prev_plan.assignments)
+    existing_ids = {u["id"] for u in units}
+
+    def add_filler_to_table(tid: str, size: int) -> None:
+        nonlocal total_used
+        idx = 1
+        while f"U_FILL_{tid}_{idx}" in existing_ids:
+            idx += 1
+        uid = f"U_FILL_{tid}_{idx}"
+        unit_data = {
+            "id": uid,
+            "label": f"Demo Filler ({tid})",
+            "size": size,
+            "needs": [],
+            "side": "shared",
+            "code": "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6)),
+            "status": "expected",
+        }
+        rule_data = {
+            "id": f"R_FILL_{uid}",
+            "type": "fixed_table",
+            "unit_ids": [uid],
+            "hard": True,
+            "table_id": tid,
+            "max_distance_m": None,
+        }
+        added_units.append(unit_data)
+        added_rules.append(rule_data)
+        units.append(unit_data)
+        rules.append(rule_data)
+        new_assignments.append((uid, tid))
+        existing_ids.add(uid)
+        used[tid] += size
+        total_used += size
+
+    # 1. Fill tables so no table has >= 6 free seats, and no single-family move frees 6 seats.
+    for t in tables:
+        tid = t["id"]
+        cap = int(t["capacity"])
+        free = cap - used[tid]
+        movs = sorted(movable_at[tid], key=lambda u: int(u["size"]), reverse=True)
+        max_single = int(movs[0]["size"]) if movs else 0
+
+        # If this is a reserved pocket, only trim if free >= 6.
+        if tid in reserved_pockets:
+            while free >= 6 and (total_cap - total_used) > 6:
+                sz = min(3, free - 3, (total_cap - total_used) - 6)
+                if sz < 1:
+                    break
+                add_filler_to_table(tid, sz)
+                free -= sz
+            continue
+
+        # Target table: ensure free < 6 AND free + max_single < 6 (so >= 2 families must move).
+        # Non-target table: ensure free + max_single < 6 as well (so no 1-family move works there).
+        limit_free = min(5, max(0, 5 - max_single))
+        while free > limit_free and (total_cap - total_used) > 6:
+            need_fill = free - limit_free
+            sz = min(need_fill, 4, (total_cap - total_used) - 6)
+            if sz < 1:
+                break
+            add_filler_to_table(tid, sz)
+            free -= sz
+
+    if not added_units:
         return _json_response(200, {"eventId": event_id, "added": [], "version": base_version})
 
     next_version = base_version + 1
@@ -405,8 +472,10 @@ def _handle_demo_fill(event_id: str) -> dict[str, Any]:
         return _json_response(400, {"error": f"Demo filler plan failed verification: {violations[0].message}"})
 
     with ddb_table.batch_writer() as batch:
-        for u in added:
+        for u in added_units:
             batch.put_item(Item=to_ddb({"PK": pk, "SK": f"UNIT#{u['id']}", "data": u}))
+        for r in added_rules:
+            batch.put_item(Item=to_ddb({"PK": pk, "SK": f"RULE#{r['id']}", "data": r}))
 
     ddb_table.put_item(
         Item=to_ddb(
@@ -422,12 +491,12 @@ def _handle_demo_fill(event_id: str) -> dict[str, Any]:
 
     return _json_response(
         200,
-        {"eventId": event_id, "added": [_strip_code(u) for u in added], "version": next_version},
+        {"eventId": event_id, "added": [_strip_code(u) for u in added_units], "version": next_version},
     )
 
 
 def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
-    """Remove all U_FILL_ units and save a verified plan version without them."""
+    """Remove all U_FILL_ units and R_FILL_ rules, saving a verified plan version without them."""
     import boto3
     from boto3.dynamodb.conditions import Key
     from core.models import Event, Plan
@@ -446,18 +515,22 @@ def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
 
     tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
     all_units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
-    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+    all_rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
     filler_ids = {u["id"] for u in all_units if str(u["id"]).startswith("U_FILL_")}
+    filler_rule_ids = {r["id"] for r in all_rules if str(r["id"]).startswith("R_FILL_")}
 
     with ddb_table.batch_writer() as batch:
         for uid in filler_ids:
             batch.delete_item(Key={"PK": pk, "SK": f"UNIT#{uid}"})
+        for rid in filler_rule_ids:
+            batch.delete_item(Key={"PK": pk, "SK": f"RULE#{rid}"})
 
     remaining_units = [u for u in all_units if u["id"] not in filler_ids]
+    remaining_rules = [r for r in all_rules if r["id"] not in filler_rule_ids]
     remaining_ids = {u["id"] for u in remaining_units}
     plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
     new_version = None
-    if plan_items and filler_ids:
+    if plan_items and (filler_ids or filler_rule_ids):
         latest_item = max(plan_items, key=lambda it: int(it["version"]))
         base_version = int(latest_item["version"])
         prev_plan = Plan.from_dict(from_ddb(latest_item["data"]))
@@ -469,7 +542,7 @@ def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
             moved=[],
             stats={k: v for k, v in prev_plan.stats.items() if k != "demo_filler"},
         )
-        event_obj = Event.from_dict({"id": event_id, "tables": tables, "units": remaining_units, "rules": rules})
+        event_obj = Event.from_dict({"id": event_id, "tables": tables, "units": remaining_units, "rules": remaining_rules})
         violations = verify_plan(event_obj, new_plan, previous_plan=prev_plan)
         if violations:
             return _json_response(400, {"error": f"Filler removal failed verification: {violations[0].message}"})

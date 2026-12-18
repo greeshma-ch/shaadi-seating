@@ -140,6 +140,10 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
 
     plan_v2 = Plan.from_dict(store[(pk, "PLAN#000002")]["data"])
     all_units_v2 = [Unit.from_dict(v["data"]) for (p, sk), v in store.items() if p == pk and sk.startswith("UNIT#")]
+    filler_rules_v2 = [v["data"] for (p, sk), v in store.items() if p == pk and sk.startswith("RULE#R_FILL_")]
+    assert len(filler_rules_v2) == len(fill_body["added"])
+    assert all(r["type"] == "fixed_table" and r["hard"] is True for r in filler_rules_v2)
+
     unit_sizes_v2 = {u.id: u.size for u in all_units_v2}
     used_v2 = {t.id: 0 for t in ev.tables}
     for uid, tid in plan_v2.assignments:
@@ -147,7 +151,7 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
     assert all(t.capacity - used_v2[t.id] < 6 for t in ev.tables)
     assert sum(t.capacity - used_v2[t.id] for t in ev.tables) >= 6
 
-    # Adding late family of 6 now forces at least 1 guest moved and 0 violations
+    # Adding late family of 6 now forces >= 2 real families to move, 0 filler moves, 0 violations
     add_resp = api_app.lambda_handler(
         {
             "requestContext": {"http": {"method": "POST", "path": f"/events/{ev.id}/units"}},
@@ -166,8 +170,16 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
     save_v3 = save_mod.lambda_handler({"eventId": ev.id, "runId": "run-3"}, None)
     assert save_v3["status"] == "saved"
     assert save_v3["guestsMoved"] >= 1
+    assert len(save_v3["movedDetails"]) >= 2
+    assert all(not m["unitId"].startswith("U_FILL_") for m in save_v3["movedDetails"])
 
-    # Remove late unit + remove demo filler -> saves v4 without filler, and new solve works
+    # Filler units stayed at their fixed tables
+    plan_v3_map = dict(store[(pk, "PLAN#000003")]["data"]["assignments"])
+    plan_v2_map = dict(plan_v2.assignments)
+    for u in fill_body["added"]:
+        assert plan_v3_map[u["id"]] == plan_v2_map[u["id"]]
+
+    # Remove late unit + remove demo filler -> saves v4 without filler or filler rules, and new solve works
     del_late = api_app.lambda_handler(
         {
             "requestContext": {"http": {"method": "DELETE", "path": f"/events/{ev.id}/units/{late_id}"}},
@@ -188,7 +200,9 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
     )
     assert rem_resp["statusCode"] == 200
     assert json.loads(rem_resp["body"])["version"] == 4
-    assert not any(sk.startswith("UNIT#U_FILL_") or sk.startswith("UNIT#U_LATE_") for (_, sk) in store)
+    assert not any(
+        sk.startswith(("UNIT#U_FILL_", "UNIT#U_LATE_", "RULE#R_FILL_")) for (_, sk) in store
+    )
 
     s5 = solver_handler({"eventId": ev.id, "runId": "run-5"}, None)
     assert s5["status"] in ("optimal", "feasible")
