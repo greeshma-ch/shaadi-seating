@@ -9,11 +9,8 @@ Parameters:
     Description: SSM SecureString parameter name for planner/usher passcode (created manually)
   AmplifyOrigin:
     Type: String
-    Default: ""
-    Description: Optional Amplify HTTPS origin (e.g. https://main.xxxx.amplifyapp.com)
-
-Conditions:
-  HasAmplifyOrigin: !Not [!Equals [!Ref AmplifyOrigin, ""]]
+    Default: https://shaadi-seating.amplify.app
+    Description: Amplify HTTPS origin (no trailing slash)
 
 Globals:
   Function:
@@ -25,13 +22,10 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       CorsConfiguration:
-        AllowOrigins: !If
-          - HasAmplifyOrigin
-          - - http://localhost:5173
-            - http://127.0.0.1:5173
-            - !Ref AmplifyOrigin
-          - - http://localhost:5173
-            - http://127.0.0.1:5173
+        AllowOrigins:
+          - http://localhost:5173
+          - http://127.0.0.1:5173
+          - !Ref AmplifyOrigin
         AllowMethods:
           - GET
           - POST
