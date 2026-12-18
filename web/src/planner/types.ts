@@ -42,12 +42,31 @@ export interface EventOverview {
   plan: Plan | null;
 }
 
+export interface MoveDetail {
+  unitId: string;
+  label: string;
+  size: number;
+  fromTable: string;
+  toTable: string;
+}
+
+export interface AddedUnit {
+  unitId: string;
+  label: string;
+  size: number;
+  toTable: string;
+}
+
 export interface SolveStatusResponse {
   eventId: string;
   runId: string;
   executionStatus: "RUNNING" | "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "ABORTED";
-  runStatus: "saved" | "infeasible" | "timeout" | "failed" | "stale" | "optimal" | "feasible" | null;
+  runStatus: "running" | "saved" | "infeasible" | "timeout" | "failed" | "stale" | "optimal" | "feasible" | null;
+  stage?: string | null;
   savedVersion?: number | null;
   conflicts?: string[];
   stats?: Record<string, unknown>;
+  movedDetails?: MoveDetail[];
+  addedUnits?: AddedUnit[];
+  guestsMoved?: number;
 }

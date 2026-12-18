@@ -6,6 +6,8 @@ interface FloorPlanSvgProps {
   assignments: Array<[string, string]>;
   selectedTableId: string | null;
   onSelectTable: (tableId: string) => void;
+  movedFromTableIds?: Set<string>;
+  movedToTableIds?: Set<string>;
 }
 
 function getFillColors(used: number, capacity: number): { bg: string; border: string; text: string } {
@@ -28,6 +30,8 @@ export function FloorPlanSvg({
   assignments,
   selectedTableId,
   onSelectTable,
+  movedFromTableIds,
+  movedToTableIds,
 }: FloorPlanSvgProps) {
   const unitMap = new Map(units.map((u) => [u.id, u]));
   const seatsByTable = new Map<string, number>();
@@ -71,6 +75,18 @@ export function FloorPlanSvg({
             <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#5C162E]" />
             〰 Draughty
           </span>
+          {(movedFromTableIds?.size || movedToTableIds?.size) ? (
+            <>
+              <span className="inline-flex items-center gap-1 font-semibold text-[#9A4D00]">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#C96B00]" />
+                ↩ Moved from
+              </span>
+              <span className="inline-flex items-center gap-1 font-semibold text-[#1D6B3A]">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-[#1D6B3A]" />
+                ↪ Moved to
+              </span>
+            </>
+          ) : null}
         </div>
         <span className="text-[11px] text-[#7B524B] sm:hidden">Swipe hall ↔ to tap any table</span>
       </div>
@@ -141,6 +157,8 @@ export function FloorPlanSvg({
             const used = seatsByTable.get(table.id) ?? 0;
             const colors = getFillColors(used, table.capacity);
             const isSelected = table.id === selectedTableId;
+            const isMovedFrom = movedFromTableIds?.has(table.id) ?? false;
+            const isMovedTo = movedToTableIds?.has(table.id) ?? false;
 
             return (
               <g
@@ -156,19 +174,42 @@ export function FloorPlanSvg({
                 tabIndex={0}
                 aria-label={`Table ${table.id}, ${used} of ${table.capacity} seats${
                   table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
-                }${table.draught ? ", draughty" : ""}`}
+                }${table.draught ? ", draughty" : ""}${isMovedFrom ? ", moved from" : ""}${
+                  isMovedTo ? ", moved to" : ""
+                }`}
                 className="cursor-pointer focus:outline-none"
               >
                 {/* Invisible 44px+ hit target */}
                 <circle cx={cx} cy={cy} r={24} fill="transparent" />
+                {isMovedFrom && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={25}
+                    fill="none"
+                    stroke="#C96B00"
+                    strokeWidth={2.5}
+                    strokeDasharray="4 2"
+                  />
+                )}
+                {isMovedTo && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={23}
+                    fill="none"
+                    stroke="#1D6B3A"
+                    strokeWidth={2.5}
+                  />
+                )}
                 {isSelected && (
                   <circle
                     cx={cx}
                     cy={cy}
-                    r={24}
+                    r={26}
                     fill="none"
                     stroke="#D99B26"
-                    strokeWidth={3}
+                    strokeWidth={2.5}
                   />
                 )}
                 <circle

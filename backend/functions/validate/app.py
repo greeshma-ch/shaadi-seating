@@ -26,6 +26,10 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     if tables_resp.get("Count", 0) == 0 or units_resp.get("Count", 0) == 0:
         raise ValueError(f"Event '{event_id}' is missing tables or units")
 
+    ddb_table.put_item(
+        Item={"PK": pk, "SK": f"RUN#{run_id}", "eventId": event_id, "runId": run_id, "status": "running", "stage": "solving"}
+    )
+
     return {
         "eventId": event_id,
         "runId": run_id,

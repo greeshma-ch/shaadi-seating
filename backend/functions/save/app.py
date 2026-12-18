@@ -51,6 +51,49 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     plan_data = from_ddb(dict(run_item["plan"]))
     plan_data["version"] = next_version
 
+    # Compute movedDetails and addedUnits by comparing N+1 against N
+    moved_details: list[dict[str, Any]] = []
+    added_units: list[dict[str, Any]] = []
+    guests_moved = 0
+    if base_version > 0:
+        base_resp = ddb_table.get_item(Key={"PK": pk, "SK": f"PLAN#{base_version:06d}"})
+        base_data = from_ddb((base_resp.get("Item") or {}).get("data", {}))
+        prev_map = {str(u): str(t) for u, t in base_data.get("assignments", [])}
+        curr_map = {str(u): str(t) for u, t in plan_data.get("assignments", [])}
+
+        # Load unit labels & sizes for clear server-side reporting
+        units_resp = ddb_table.query(
+            KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("UNIT#"),
+        )
+        unit_info = {
+            str(from_ddb(it["data"])["id"]): from_ddb(it["data"])
+            for it in units_resp.get("Items", [])
+        }
+
+        for uid, to_table in curr_map.items():
+            info = unit_info.get(uid, {})
+            label = str(info.get("label", uid))
+            size = int(info.get("size", 0))
+            if uid not in prev_map:
+                added_units.append({"unitId": uid, "label": label, "size": size, "toTable": to_table})
+            elif prev_map[uid] != to_table:
+                moved_details.append(
+                    {
+                        "unitId": uid,
+                        "label": label,
+                        "size": size,
+                        "fromTable": prev_map[uid],
+                        "toTable": to_table,
+                    }
+                )
+                guests_moved += size
+
+        plan_data["moved"] = [m["unitId"] for m in moved_details]
+        stats = dict(plan_data.get("stats", {}))
+        stats["guests_moved"] = guests_moved
+        stats["units_moved"] = len(moved_details)
+        plan_data["stats"] = stats
+
     try:
         ddb_table.put_item(
             Item=to_ddb(
@@ -82,13 +125,25 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
 
     ddb_table.update_item(
         Key={"PK": pk, "SK": f"RUN#{run_id}"},
-        UpdateExpression="SET #s = :s, savedVersion = :sv",
+        UpdateExpression="SET #s = :s, stage = :st, savedVersion = :sv, movedDetails = :md, addedUnits = :au, guestsMoved = :gm",
         ExpressionAttributeNames={"#s": "status"},
-        ExpressionAttributeValues={":s": "saved", ":sv": next_version},
+        ExpressionAttributeValues=to_ddb(
+            {
+                ":s": "saved",
+                ":st": "saved",
+                ":sv": next_version,
+                ":md": moved_details,
+                ":au": added_units,
+                ":gm": guests_moved,
+            }
+        ),
     )
     return {
         "eventId": event_id,
         "runId": run_id,
         "status": "saved",
         "version": next_version,
+        "movedDetails": moved_details,
+        "addedUnits": added_units,
+        "guestsMoved": guests_moved,
     }

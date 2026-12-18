@@ -2,9 +2,13 @@ import { useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 import {
+  addDemoFiller,
+  addLateUnit,
+  deleteUnit,
   fetchOverview,
   formatConflictPlainEnglish,
   pollSolveStatus,
+  removeDemoFiller,
   startSolve,
   UnauthorizedError,
 } from "./api";
@@ -12,6 +16,20 @@ import type { EventOverview, SolveStatusResponse } from "./types";
 
 const SAMPLE_OVERVIEW = sampleData as unknown as EventOverview;
 const DEFAULT_EVENT_ID = SAMPLE_OVERVIEW.eventId;
+
+function formatProgressLabel(stage: string | null | undefined, adding: boolean): string {
+  if (adding) return "Adding late family…";
+  switch (stage) {
+    case "solving":
+      return "Solving seating rules…";
+    case "verifying":
+      return "Verifying hard rules…";
+    case "saving":
+      return "Saving new plan…";
+    default:
+      return "Running workflow…";
+  }
+}
 
 export function PlannerPage() {
   const [passcode, setPasscode] = useState<string | null>(null);
@@ -25,10 +43,19 @@ export function PlannerPage() {
   );
 
   const [solving, setSolving] = useState(false);
+  const [addingFamily, setAddingFamily] = useState(false);
   const [solveResult, setSolveResult] = useState<SolveStatusResponse | null>(null);
   const [solveError, setSolveError] = useState<string | null>(null);
 
+  const [lateLabel, setLateLabel] = useState("Late Family");
+  const [lateSize, setLateSize] = useState(6);
+  const [needElderly, setNeedElderly] = useState(false);
+  const [needWheelchair, setNeedWheelchair] = useState(false);
+  const [lastAddedUnitId, setLastAddedUnitId] = useState<string | null>(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+
   const isUnlocked = passcode !== null;
+  const hasDemoFiller = overview.units.some((u) => u.id.startsWith("U_FILL_"));
 
   async function handleUnlock(e: FormEvent) {
     e.preventDefault();
@@ -46,8 +73,8 @@ export function PlannerPage() {
       setOverview(liveOverview);
       setSolveResult(null);
       setSolveError(null);
+      setLastAddedUnitId(null);
     } catch (err) {
-      // Leave screen in sample mode on wrong passcode; never log or echo passcode.
       if (err instanceof UnauthorizedError) {
         setAuthError("Incorrect passcode");
       } else {
@@ -67,27 +94,41 @@ export function PlannerPage() {
     setOverview(SAMPLE_OVERVIEW);
     setSolveResult(null);
     setSolveError(null);
+    setLastAddedUnitId(null);
+  }
+
+  async function runSolveAndPoll(activePasscode: string, cleanupUnitId?: string): Promise<void> {
+    const { runId } = await startSolve(overview.eventId, activePasscode);
+    while (true) {
+      const status = await pollSolveStatus(overview.eventId, runId, activePasscode);
+      setSolveResult(status);
+      if (status.executionStatus !== "RUNNING") {
+        if (status.runStatus === "saved") {
+          const refreshed = await fetchOverview(overview.eventId, activePasscode);
+          setOverview(refreshed);
+          if (cleanupUnitId) {
+            setLastAddedUnitId(cleanupUnitId);
+          }
+        } else if (cleanupUnitId) {
+          await deleteUnit(overview.eventId, activePasscode, cleanupUnitId).catch(() => {});
+          const refreshed = await fetchOverview(overview.eventId, activePasscode).catch(() => null);
+          if (refreshed) setOverview(refreshed);
+          setLastAddedUnitId(null);
+        }
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
   }
 
   async function handleSolve() {
-    if (!passcode) return;
+    if (!passcode || solving) return;
     setSolving(true);
     setSolveError(null);
     setSolveResult(null);
+    setLastAddedUnitId(null);
     try {
-      const { runId } = await startSolve(overview.eventId, passcode);
-      while (true) {
-        const status = await pollSolveStatus(overview.eventId, runId, passcode);
-        setSolveResult(status);
-        if (status.executionStatus !== "RUNNING") {
-          if (status.runStatus === "saved") {
-            const refreshed = await fetchOverview(overview.eventId, passcode);
-            setOverview(refreshed);
-          }
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
+      await runSolveAndPoll(passcode);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         handleLock();
@@ -97,6 +138,102 @@ export function PlannerPage() {
       }
     } finally {
       setSolving(false);
+    }
+  }
+
+  async function handleAddLateFamily(e: FormEvent) {
+    e.preventDefault();
+    if (!passcode || solving) return;
+    const trimmed = lateLabel.trim();
+    if (!trimmed || trimmed.length > 40) {
+      setSolveError("Family label must be 1 to 40 characters.");
+      return;
+    }
+    const needs: Array<"wheelchair" | "elderly"> = [];
+    if (needElderly) needs.push("elderly");
+    if (needWheelchair) needs.push("wheelchair");
+
+    setSolving(true);
+    setAddingFamily(true);
+    setSolveError(null);
+    setSolveResult(null);
+    setLastAddedUnitId(null);
+
+    let createdUnitId: string | undefined;
+    try {
+      const requestId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+      const { unit } = await addLateUnit(overview.eventId, passcode, {
+        label: trimmed,
+        size: lateSize,
+        needs,
+        requestId,
+      });
+      createdUnitId = unit.id;
+      setAddingFamily(false);
+      await runSolveAndPoll(passcode, createdUnitId);
+    } catch (err) {
+      setAddingFamily(false);
+      if (createdUnitId && passcode) {
+        await deleteUnit(overview.eventId, passcode, createdUnitId).catch(() => {});
+      }
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not add late family");
+      }
+    } finally {
+      setAddingFamily(false);
+      setSolving(false);
+    }
+  }
+
+  async function handleUndoLateFamily() {
+    if (!passcode || !lastAddedUnitId || solving) return;
+    const toRemove = lastAddedUnitId;
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      await deleteUnit(overview.eventId, passcode, toRemove);
+      setLastAddedUnitId(null);
+      await runSolveAndPoll(passcode);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Undo failed");
+      }
+    } finally {
+      setSolving(false);
+    }
+  }
+
+  async function handleToggleDemoFiller() {
+    if (!passcode || demoBusy || solving) return;
+    setDemoBusy(true);
+    setSolveError(null);
+    try {
+      if (hasDemoFiller) {
+        await removeDemoFiller(overview.eventId, passcode);
+      } else {
+        await addDemoFiller(overview.eventId, passcode);
+      }
+      const refreshed = await fetchOverview(overview.eventId, passcode);
+      setOverview(refreshed);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Demo filler update failed");
+      }
+    } finally {
+      setDemoBusy(false);
     }
   }
 
@@ -111,6 +248,11 @@ export function PlannerPage() {
     : [];
   const selectedSeatsUsed = selectedUnits.reduce((sum, u) => sum + u.size, 0);
   const totalGuests = overview.units.reduce((sum, u) => sum + u.size, 0);
+
+  const movedDetails = solveResult?.runStatus === "saved" ? solveResult.movedDetails ?? [] : [];
+  const addedUnits = solveResult?.runStatus === "saved" ? solveResult.addedUnits ?? [] : [];
+  const movedFromTableIds = new Set(movedDetails.map((m) => m.fromTable));
+  const movedToTableIds = new Set(movedDetails.map((m) => m.toTable));
 
   return (
     <div className="min-h-screen bg-[#FAF5EE] text-[#2E131B]">
@@ -170,7 +312,8 @@ export function PlannerPage() {
               <button
                 type="button"
                 onClick={handleLock}
-                className="min-h-[44px] min-w-[44px] rounded-lg border border-[#F2C777]/50 px-3 text-sm font-medium text-[#FAF5EE] hover:bg-[#461022]"
+                disabled={solving}
+                className="min-h-[44px] min-w-[44px] rounded-lg border border-[#F2C777]/50 px-3 text-sm font-medium text-[#FAF5EE] hover:bg-[#461022] disabled:opacity-60"
               >
                 Lock
               </button>
@@ -187,29 +330,143 @@ export function PlannerPage() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
-        {/* Solve Status Banner */}
-        {(solveResult || solveError) && (
+        {/* Add Late Family & Demo Helper (Planner Only) */}
+        {isUnlocked && (
+          <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE2D0] pb-3">
+              <h2 className="font-serif text-base font-bold text-[#5C162E]">Add late family</h2>
+              <button
+                type="button"
+                onClick={handleToggleDemoFiller}
+                disabled={demoBusy || solving}
+                className="min-h-[44px] rounded-lg border border-[#8A5A44]/40 bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E] hover:bg-[#EFE2D0] disabled:opacity-60"
+              >
+                {demoBusy
+                  ? "Updating…"
+                  : hasDemoFiller
+                  ? "Remove demo filler"
+                  : "Demo: no free table"}
+              </button>
+            </div>
+
+            <form onSubmit={handleAddLateFamily} className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                Family label
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={lateLabel}
+                  onChange={(e) => setLateLabel(e.target.value)}
+                  className="min-h-[44px] w-48 rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B] focus:border-[#5C162E] focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                Seats
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={lateSize}
+                  onChange={(e) => setLateSize(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                  className="min-h-[44px] w-20 rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B] focus:border-[#5C162E] focus:outline-none"
+                />
+              </label>
+
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
+                <input
+                  type="checkbox"
+                  checked={needElderly}
+                  onChange={(e) => setNeedElderly(e.target.checked)}
+                  className="h-4 w-4 accent-[#5C162E]"
+                />
+                Elderly
+              </label>
+
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
+                <input
+                  type="checkbox"
+                  checked={needWheelchair}
+                  onChange={(e) => setNeedWheelchair(e.target.checked)}
+                  className="h-4 w-4 accent-[#5C162E]"
+                />
+                ♿ Wheelchair
+              </label>
+
+              <button
+                type="submit"
+                disabled={solving}
+                className="min-h-[44px] rounded-lg bg-[#5C162E] px-4 text-sm font-semibold text-[#FAF5EE] transition hover:bg-[#741D3B] disabled:opacity-60"
+              >
+                {solving ? "Working…" : "Add & Solve"}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* Solve Status & Moved Families Banner */}
+        {(solving || solveResult || solveError) && (
           <section
             aria-live="polite"
-            className="rounded-xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm"
+            className="rounded-xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm space-y-2"
           >
             {solveError && <p className="text-sm font-medium text-[#8B1E24]">{solveError}</p>}
-            {solveResult && solveResult.executionStatus === "RUNNING" && (
+            {solving && (
               <p className="text-sm font-medium text-[#7A4B0C]">
-                Solving seating rules… checking status.
+                {formatProgressLabel(solveResult?.stage, addingFamily)}
               </p>
             )}
-            {solveResult && solveResult.runStatus === "saved" && (
-              <p className="text-sm font-semibold text-[#255A32]">
-                Saved Plan v{solveResult.savedVersion} (
-                {String(solveResult.stats?.guests_moved ?? 0)} guests moved, score{" "}
-                {String(solveResult.stats?.preference_score ?? 0)}).
-              </p>
+            {!solving && solveResult && solveResult.runStatus === "saved" && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-[#255A32]">
+                    Saved Plan v{solveResult.savedVersion} (
+                    {String(solveResult.guestsMoved ?? solveResult.stats?.guests_moved ?? 0)}{" "}
+                    guests moved, score {String(solveResult.stats?.preference_score ?? 0)}).
+                  </p>
+                  {lastAddedUnitId && (
+                    <button
+                      type="button"
+                      onClick={handleUndoLateFamily}
+                      disabled={solving}
+                      className="min-h-[44px] rounded-lg border border-[#8B1E24] px-3 text-xs font-semibold text-[#8B1E24] hover:bg-[#FDF2F2] disabled:opacity-60"
+                    >
+                      Undo late family
+                    </button>
+                  )}
+                </div>
+
+                {addedUnits.length > 0 && (
+                  <p className="text-xs text-[#5C162E]">
+                    Added:{" "}
+                    {addedUnits
+                      .map((a) => `${a.label} (${a.size} guests) → Table ${a.toTable}`)
+                      .join(", ")}
+                  </p>
+                )}
+
+                {movedDetails.length > 0 ? (
+                  <div className="rounded-lg border border-[#EFE2D0] bg-[#FAF5EE] p-3">
+                    <p className="text-xs font-semibold text-[#5C162E]">
+                      Moved families ({solveResult.guestsMoved ?? 0} guests):
+                    </p>
+                    <ul className="mt-1.5 space-y-1 text-xs text-[#2E131B]">
+                      {movedDetails.map((m) => (
+                        <li key={m.unitId}>
+                          {m.label} ({m.size} guests): Table {m.fromTable} → Table {m.toTable}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#6E4942]">No existing families had to move.</p>
+                )}
+              </div>
             )}
-            {solveResult && solveResult.runStatus === "infeasible" && (
+            {!solving && solveResult && solveResult.runStatus === "infeasible" && (
               <div className="space-y-1.5">
                 <p className="text-sm font-semibold text-[#8B1E24]">
-                  No valid seating plan exists under the current hard rules:
+                  No valid seating plan exists under the current hard rules (late family removed):
                 </p>
                 <ul className="list-disc space-y-1 pl-5 text-sm text-[#4A2C2A]">
                   {(solveResult.conflicts ?? []).map((c, idx) => (
@@ -220,17 +477,18 @@ export function PlannerPage() {
                 </ul>
               </div>
             )}
-            {solveResult && solveResult.runStatus === "timeout" && (
+            {!solving && solveResult && solveResult.runStatus === "timeout" && (
               <p className="text-sm font-semibold text-[#7A4B0C]">
-                Solver timed out after 15 s. No plan was saved; try relaxing a rule.
+                Solver timed out after 15 s. No plan was saved.
               </p>
             )}
-            {solveResult && solveResult.runStatus === "stale" && (
+            {!solving && solveResult && solveResult.runStatus === "stale" && (
               <p className="text-sm font-semibold text-[#7A4B0C]">
                 Another plan was saved while this run was solving. Reload and re-solve.
               </p>
             )}
-            {solveResult &&
+            {!solving &&
+              solveResult &&
               (solveResult.runStatus === "failed" ||
                 solveResult.executionStatus === "FAILED") && (
                 <p className="text-sm font-semibold text-[#8B1E24]">
@@ -247,6 +505,8 @@ export function PlannerPage() {
           assignments={assignments}
           selectedTableId={selectedTableId}
           onSelectTable={setSelectedTableId}
+          movedFromTableIds={movedFromTableIds}
+          movedToTableIds={movedToTableIds}
         />
 
         {/* Selected Table Details */}
@@ -288,6 +548,11 @@ export function PlannerPage() {
                       <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-[#6E4942]">
                         <span>{unit.size} guests</span>
                         <span>· {unit.status}</span>
+                        {unit.id.startsWith("U_FILL_") && (
+                          <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 font-medium text-[#5C162E]">
+                            Demo filler
+                          </span>
+                        )}
                         {unit.needs.includes("elderly") && (
                           <span className="rounded bg-[#F6DFB2] px-1.5 py-0.5 text-[#3B1E14]">
                             Elderly

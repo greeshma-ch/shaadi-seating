@@ -3,12 +3,16 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
+import secrets
 import uuid
 from typing import Any
 
 from core.ddb import from_ddb, to_ddb
 
 _CACHED_PASSCODE: str | None = None
+_ALLOWED_NEEDS = {"wheelchair", "elderly"}
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 def _json_response(status_code: int, body: dict[str, Any]) -> dict[str, Any]:
@@ -160,9 +164,13 @@ def _handle_get_solve_status(event_id: str, run_id: str) -> dict[str, Any]:
         "runId": run_id,
         "executionStatus": desc["status"],
         "runStatus": run_item.get("status"),
+        "stage": run_item.get("stage"),
         "savedVersion": run_item.get("savedVersion"),
         "conflicts": run_item.get("conflicts", []),
         "stats": run_item.get("stats", {}),
+        "movedDetails": run_item.get("movedDetails", []),
+        "addedUnits": run_item.get("addedUnits", []),
+        "guestsMoved": run_item.get("guestsMoved", 0),
     }
     if desc.get("startDate") is not None:
         result["startDate"] = desc["startDate"].isoformat()
@@ -218,8 +226,167 @@ def _handle_get_overview(event_id: str) -> dict[str, Any]:
     )
 
 
+def _strip_code(unit: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in unit.items() if k != "code"}
+
+
+def _handle_add_unit(event_id: str, raw_body: str) -> dict[str, Any]:
+    import boto3
+    from botocore.exceptions import ClientError
+
+    if not raw_body:
+        return _json_response(400, {"error": "Request body is required"})
+
+    body = json.loads(raw_body)
+    label = str(body.get("label", "")).strip()
+    if not label or len(label) > 40:
+        return _json_response(400, {"error": "Label must be 1 to 40 characters"})
+
+    raw_size = body.get("size")
+    if isinstance(raw_size, bool) or not isinstance(raw_size, int) or raw_size < 1 or raw_size > 10:
+        return _json_response(400, {"error": "Size must be an integer between 1 and 10"})
+
+    raw_needs = body.get("needs", [])
+    if not isinstance(raw_needs, list) or any(n not in _ALLOWED_NEEDS for n in raw_needs):
+        return _json_response(400, {"error": "Needs may only contain 'wheelchair' or 'elderly'"})
+    needs = sorted(set(raw_needs))
+
+    req_id = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("requestId", "")))[:24]
+    if not req_id:
+        req_id = uuid.uuid4().hex[:12]
+    unit_id = f"U_LATE_{req_id}"
+    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
+
+    unit_data = {
+        "id": unit_id,
+        "label": label,
+        "size": raw_size,
+        "needs": needs,
+        "side": "shared",
+        "code": code,
+        "status": "expected",
+    }
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    sk = f"UNIT#{unit_id}"
+    try:
+        ddb_table.put_item(
+            Item=to_ddb({"PK": pk, "SK": sk, "data": unit_data}),
+            ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            existing = ddb_table.get_item(Key={"PK": pk, "SK": sk}).get("Item", {})
+            return _json_response(200, {"eventId": event_id, "unit": _strip_code(from_ddb(existing.get("data", unit_data)))})
+        raise
+
+    return _json_response(201, {"eventId": event_id, "unit": _strip_code(unit_data)})
+
+
+def _handle_delete_unit(event_id: str, unit_id: str) -> dict[str, Any]:
+    import boto3
+    from botocore.exceptions import ClientError
+
+    if not unit_id.startswith(("U_LATE_", "U_FILL_")):
+        return _json_response(400, {"error": "Only U_LATE_ or U_FILL_ units may be deleted"})
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    sk = f"UNIT#{unit_id}"
+    try:
+        ddb_table.delete_item(
+            Key={"PK": pk, "SK": sk},
+            ConditionExpression="attribute_exists(PK) AND attribute_exists(SK)",
+        )
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return _json_response(404, {"error": "Unit not found"})
+        raise
+
+    return _json_response(200, {"eventId": event_id, "deleted": unit_id})
+
+
+def _handle_demo_fill(event_id: str) -> dict[str, Any]:
+    import boto3
+    from boto3.dynamodb.conditions import Key
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    items: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(pk)}
+    while True:
+        resp = ddb_table.query(**kwargs)
+        items.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+    tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+    units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+    if not tables:
+        return _json_response(404, {"error": f"Event '{event_id}' not found"})
+
+    plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
+    used = {t["id"]: 0 for t in tables}
+    if plan_items:
+        latest = max(plan_items, key=lambda it: int(it["version"]))
+        unit_sizes = {u["id"]: int(u["size"]) for u in units}
+        for uid, tid in from_ddb(latest["data"]).get("assignments", []):
+            if tid in used and uid in unit_sizes:
+                used[tid] += unit_sizes[uid]
+
+    added: list[dict[str, Any]] = []
+    existing_ids = {u["id"] for u in units}
+    with ddb_table.batch_writer() as batch:
+        for t in tables:
+            tid = t["id"]
+            free = int(t["capacity"]) - used[tid]
+            idx = 1
+            while free >= 6:
+                size = min(3, free - 3) if free >= 4 else 1
+                uid = f"U_FILL_{tid}_{idx}"
+                idx += 1
+                if uid in existing_ids:
+                    free -= size
+                    continue
+                unit_data = {
+                    "id": uid,
+                    "label": f"Demo Filler ({tid})",
+                    "size": size,
+                    "needs": [],
+                    "side": "shared",
+                    "code": "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6)),
+                    "status": "expected",
+                }
+                batch.put_item(Item=to_ddb({"PK": pk, "SK": f"UNIT#{uid}", "data": unit_data}))
+                added.append(_strip_code(unit_data))
+                existing_ids.add(uid)
+                free -= size
+
+    return _json_response(200, {"eventId": event_id, "added": added})
+
+
+def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
+    import boto3
+    from boto3.dynamodb.conditions import Key
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    resp = ddb_table.query(
+        KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("UNIT#U_FILL_"),
+    )
+    deleted: list[str] = []
+    with ddb_table.batch_writer() as batch:
+        for item in resp.get("Items", []):
+            batch.delete_item(Key={"PK": pk, "SK": item["SK"]})
+            deleted.append(str(item["SK"]).removeprefix("UNIT#"))
+
+    return _json_response(200, {"eventId": event_id, "deleted": deleted})
+
+
 def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
-    """HTTP API Lambda router for health, guests upload, overview, plan, and solve workflow."""
+    """HTTP API Lambda router for health, guests upload, units, demo-fill, overview, plan, and solve."""
     http = event.get("requestContext", {}).get("http", {})
     method = http.get("method") or event.get("httpMethod", "GET")
     path = http.get("path") or event.get("path", "/health")
@@ -238,6 +405,19 @@ def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
 
     if method == "POST" and path.endswith("/guests"):
         return _handle_upload_guests(event_id, event.get("body") or "")
+
+    if method == "POST" and path.endswith("/units"):
+        return _handle_add_unit(event_id, event.get("body") or "")
+
+    unit_id = path_params.get("unitId")
+    if method == "DELETE" and unit_id:
+        return _handle_delete_unit(event_id, unit_id)
+
+    if method == "POST" and path.endswith("/demo-fill"):
+        return _handle_demo_fill(event_id)
+
+    if method == "DELETE" and path.endswith("/demo-fill"):
+        return _handle_delete_demo_fill(event_id)
 
     if method == "GET" and path.endswith("/overview"):
         return _handle_get_overview(event_id)

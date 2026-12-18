@@ -68,6 +68,31 @@ class _FakeTable:
         self.store[key] = Item
         return {}
 
+    def delete_item(self, Key: dict, ConditionExpression: str | None = None) -> dict:
+        key = (Key["PK"], Key["SK"])
+        if ConditionExpression and key not in self.store:
+            raise _FakeClientError("ConditionalCheckFailedException")
+        self.store.pop(key, None)
+        return {}
+
+    def batch_writer(self):
+        table = self
+
+        class _Batch:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def put_item(self, Item: dict):
+                table.put_item(Item=Item)
+
+            def delete_item(self, Key: dict):
+                table.delete_item(Key=Key)
+
+        return _Batch()
+
     def update_item(self, Key: dict, UpdateExpression: str, ExpressionAttributeValues: dict, **kwargs) -> dict:
         key = (Key["PK"], Key["SK"])
         item = self.store.setdefault(key, {"PK": key[0], "SK": key[1]})

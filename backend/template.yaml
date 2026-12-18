@@ -29,6 +29,7 @@ Resources:
         AllowMethods:
           - GET
           - POST
+          - DELETE
           - OPTIONS
         AllowHeaders:
           - Content-Type
@@ -92,6 +93,7 @@ Resources:
               Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
+                - dynamodb:DeleteItem
                 - dynamodb:BatchWriteItem
                 - dynamodb:Query
               Resource: !GetAtt SeatingTable.Arn
@@ -125,6 +127,30 @@ Resources:
             ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/guests
             Method: post
+        AddUnit:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/units
+            Method: post
+        DeleteUnit:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/units/{unitId}
+            Method: delete
+        DemoFill:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/demo-fill
+            Method: post
+        DeleteDemoFill:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/demo-fill
+            Method: delete
         GetOverview:
           Type: HttpApi
           Properties:
@@ -164,6 +190,7 @@ Resources:
             - Effect: Allow
               Action:
                 - dynamodb:Query
+                - dynamodb:PutItem
               Resource: !GetAtt SeatingTable.Arn
 
   SolverFunction:

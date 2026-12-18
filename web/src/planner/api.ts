@@ -72,6 +72,65 @@ export async function pollSolveStatus(
   return (await resp.json()) as SolveStatusResponse;
 }
 
+export async function addLateUnit(
+  eventId: string,
+  passcode: string,
+  payload: { label: string; size: number; needs: Array<"wheelchair" | "elderly">; requestId: string }
+): Promise<{ unit: Unit }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/units`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Planner-Passcode": passcode },
+    body: JSON.stringify(payload),
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not add late family (${resp.status})`);
+  }
+  return (await resp.json()) as { unit: Unit };
+}
+
+export async function deleteUnit(eventId: string, passcode: string, unitId: string): Promise<void> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/units/${encodeURIComponent(unitId)}`;
+  const resp = await fetch(url, {
+    method: "DELETE",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok && resp.status !== 404) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not remove unit (${resp.status})`);
+  }
+}
+
+export async function addDemoFiller(eventId: string, passcode: string): Promise<{ added: Unit[] }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/demo-fill`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not add demo filler (${resp.status})`);
+  }
+  return (await resp.json()) as { added: Unit[] };
+}
+
+export async function removeDemoFiller(eventId: string, passcode: string): Promise<void> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/demo-fill`;
+  const resp = await fetch(url, {
+    method: "DELETE",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not remove demo filler (${resp.status})`);
+  }
+}
+
 export function formatConflictPlainEnglish(
   conflict: string,
   rules: Rule[],

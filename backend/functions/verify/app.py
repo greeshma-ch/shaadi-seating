@@ -54,9 +54,9 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
 
     ddb_table.update_item(
         Key={"PK": pk, "SK": f"RUN#{run_id}"},
-        UpdateExpression="SET #v = :v, violations = :viol",
+        UpdateExpression="SET #v = :v, violations = :viol, stage = :st",
         ExpressionAttributeNames={"#v": "valid"},
-        ExpressionAttributeValues={":v": valid, ":viol": violation_dicts},
+        ExpressionAttributeValues={":v": valid, ":viol": violation_dicts, ":st": "saving" if valid else "failed"},
     )
 
     return {

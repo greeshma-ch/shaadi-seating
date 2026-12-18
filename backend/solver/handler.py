@@ -88,6 +88,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
                     "runId": str(run_id),
                     "basePlanVersion": base_plan_version,
                     "status": result.status,
+                    "stage": "verifying" if result.status in ("optimal", "feasible") else result.status,
                     "provenOptimal": result.proven_optimal,
                     "stats": stats,
                     "plan": plan_dict,
