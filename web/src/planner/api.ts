@@ -1,4 +1,5 @@
-import type { EventOverview, Rule, SolveStatusResponse, Unit } from "./types";
+import { formatRuleSummary } from "../hall3d/hallMath";
+import type { EventOverview, Rule, SolveStatusResponse, Table, Unit } from "./types";
 
 const RAW_API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
 export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
@@ -32,7 +33,11 @@ export async function fetchOverview(eventId: string, passcode: string): Promise<
   return (await resp.json()) as EventOverview;
 }
 
-export async function startSolve(eventId: string, passcode: string): Promise<{ runId: string }> {
+export async function startSolve(
+  eventId: string,
+  passcode: string,
+  apartRules?: Array<{ unitIdA: string; unitIdB: string; hard: boolean }>
+): Promise<{ runId: string }> {
   const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/solve`;
   const resp = await fetch(url, {
     method: "POST",
@@ -40,7 +45,10 @@ export async function startSolve(eventId: string, passcode: string): Promise<{ r
       "Content-Type": "application/json",
       "X-Planner-Passcode": passcode,
     },
-    body: JSON.stringify({ seed: 42 }),
+    body: JSON.stringify({
+      seed: 42,
+      ...(apartRules && apartRules.length > 0 ? { apartRules } : {}),
+    }),
   });
   if (resp.status === 401) {
     throw new UnauthorizedError();
@@ -48,6 +56,52 @@ export async function startSolve(eventId: string, passcode: string): Promise<{ r
   if (!resp.ok) {
     const data = (await resp.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error ?? `Could not start solve (${resp.status})`);
+  }
+  return (await resp.json()) as { runId: string };
+}
+
+export async function createRuleAndSolve(
+  eventId: string,
+  passcode: string,
+  payload: {
+    type: "apart" | "together" | "near";
+    unit_ids: [string, string];
+    hard: boolean;
+    max_distance_m?: number;
+    note?: string;
+  }
+): Promise<{ runId: string; rule: Rule }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/rules`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Planner-Passcode": passcode,
+    },
+    body: JSON.stringify({ ...payload, seed: 42 }),
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not add rule (${resp.status})`);
+  }
+  return (await resp.json()) as { runId: string; rule: Rule };
+}
+
+export async function deleteRuleAndSolve(
+  eventId: string,
+  passcode: string,
+  ruleId: string
+): Promise<{ runId: string }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/rules/${encodeURIComponent(ruleId)}`;
+  const resp = await fetch(url, {
+    method: "DELETE",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not remove rule (${resp.status})`);
   }
   return (await resp.json()) as { runId: string };
 }
@@ -75,7 +129,13 @@ export async function pollSolveStatus(
 export async function addLateUnit(
   eventId: string,
   passcode: string,
-  payload: { label: string; size: number; needs: Array<"wheelchair" | "elderly">; requestId: string }
+  payload: {
+    label: string;
+    size: number;
+    side: "bride" | "groom" | "either";
+    needs: Array<"wheelchair" | "elderly">;
+    requestId: string;
+  }
 ): Promise<{ unit: Unit }> {
   const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/units`;
   const resp = await fetch(url, {
@@ -134,7 +194,9 @@ export async function removeDemoFiller(eventId: string, passcode: string): Promi
 export function formatConflictPlainEnglish(
   conflict: string,
   rules: Rule[],
-  units: Unit[]
+  units: Unit[],
+  assignments: Array<[string, string]> = [],
+  tables: Table[] = []
 ): string {
   if (conflict.startsWith("builtin:capacity")) {
     return "Total guest seats exceed available table capacity.";
@@ -150,25 +212,12 @@ export function formatConflictPlainEnglish(
   }
   const ruleMatch = /^rule:([^\s]+)\s+\(([^)]+)\)$/.exec(conflict);
   if (ruleMatch) {
-    const [, ruleId, ruleType] = ruleMatch;
+    const [, ruleId] = ruleMatch;
     const rule = rules.find((r) => r.id === ruleId);
-    const unitNames = rule
-      ? rule.unit_ids.map((uid) => units.find((u) => u.id === uid)?.label ?? uid).join(" & ")
-      : ruleId;
-    switch (ruleType) {
-      case "apart":
-        return `Keep apart rule (${ruleId}): ${unitNames} cannot share a table.`;
-      case "together":
-        return `Seat together rule (${ruleId}): ${unitNames} must be at the same table.`;
-      case "fixed_table":
-        return `Pinned table rule (${ruleId}): ${unitNames} must sit at ${rule?.table_id ?? "assigned table"}.`;
-      case "avoid_draught":
-        return `Avoid draught rule (${ruleId}): ${unitNames} cannot sit at a draughty table.`;
-      case "near":
-        return `Sit nearby rule (${ruleId}): ${unitNames} must be within ${rule?.max_distance_m ?? "?"} m.`;
-      default:
-        return `Rule ${ruleId} (${ruleType}) conflicts with other constraints.`;
+    if (rule) {
+      return formatRuleSummary(rule, units, assignments, tables);
     }
+    return "A seating rule conflicts with other constraints.";
   }
   return conflict;
 }

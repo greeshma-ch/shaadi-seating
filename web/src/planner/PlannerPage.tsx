@@ -1,12 +1,23 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
-import { searchFamilies, type FamilySearchResult } from "../hall3d/hallMath";
+import {
+  canFitOnRequestedSideWithoutMoving,
+  formatRuleSummary,
+  formatSideBadge,
+  rulesAffectingTable,
+  searchFamilies,
+  searchUnitsForRule,
+  type FamilySearchResult,
+  type RuleUnitPick,
+} from "../hall3d/hallMath";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 
 const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
 import {
   addDemoFiller,
   addLateUnit,
+  createRuleAndSolve,
+  deleteRuleAndSolve,
   deleteUnit,
   fetchOverview,
   formatConflictPlainEnglish,
@@ -15,7 +26,111 @@ import {
   startSolve,
   UnauthorizedError,
 } from "./api";
-import type { EventOverview, SolveStatusResponse } from "./types";
+import type { EventOverview, SolveStatusResponse, Unit } from "./types";
+
+function nextLateFamilyLabel(units: ReadonlyArray<Pick<Unit, "id" | "label">>): string {
+  const existing = new Set(units.map((u) => u.label.trim().toLowerCase()));
+  let n = units.filter((u) => u.id.startsWith("U_LATE_")).length + 1;
+  while (existing.has(`late family ${n}`)) {
+    n += 1;
+  }
+  return `Late family ${n}`;
+}
+
+function RuleFamilyPicker({
+  id,
+  label,
+  selected,
+  onSelect,
+  units,
+  assignments,
+  tables,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  selected: RuleUnitPick | null;
+  onSelect: (pick: RuleUnitPick | null) => void;
+  units: EventOverview["units"];
+  assignments: Array<[string, string]>;
+  tables: EventOverview["tables"];
+  disabled: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const trimmed = query.trim().slice(0, 40);
+  const matches = searchUnitsForRule(query, units, assignments, tables);
+
+  return (
+    <div className="relative flex-1 min-w-[180px]">
+      <label htmlFor={id} className="block text-xs font-medium text-[#5C162E]">
+        {label}
+      </label>
+      {selected ? (
+        <div className="mt-1 flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#D4AF37] bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E]">
+          <span>
+            {selected.label} ({selected.size}) · Table {selected.tableLabel}
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              onSelect(null);
+              setQuery("");
+            }}
+            className="min-h-[36px] rounded px-2 text-xs text-[#8B1E24] hover:bg-[#EFE2D0] disabled:opacity-50"
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <>
+          <input
+            id={id}
+            type="text"
+            maxLength={40}
+            disabled={disabled}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => {
+              if (trimmed) setOpen(true);
+            }}
+            placeholder="Search family…"
+            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B] focus:border-[#5C162E] focus:outline-none disabled:opacity-60"
+          />
+          {open && trimmed.length > 0 && (
+            <div className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#D4BFA8] bg-white shadow-md">
+              {matches.length === 0 ? (
+                <p className="px-3 py-2.5 text-xs text-[#6E4942]">No family found</p>
+              ) : (
+                matches.map((m) => (
+                  <button
+                    key={m.unitId}
+                    type="button"
+                    onClick={() => {
+                      onSelect(m);
+                      setQuery("");
+                      setOpen(false);
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[#EFE2D0] px-3 py-2 text-left text-xs text-[#2E131B] last:border-b-0 hover:bg-[#FAF5EE]"
+                  >
+                    <span>
+                      {m.label} ({m.size})
+                    </span>
+                    <span className="font-semibold text-[#5C162E]">Table {m.tableLabel}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 const SAMPLE_OVERVIEW = sampleData as unknown as EventOverview;
 const EVENT_OPTIONS = ["event-hall-v2", "event-42"] as const;
@@ -51,12 +166,28 @@ export function PlannerPage() {
   const [solveResult, setSolveResult] = useState<SolveStatusResponse | null>(null);
   const [solveError, setSolveError] = useState<string | null>(null);
 
-  const [lateLabel, setLateLabel] = useState("Late Family");
+  const [lateLabel, setLateLabel] = useState(() => nextLateFamilyLabel(SAMPLE_OVERVIEW.units));
   const [lateSize, setLateSize] = useState(6);
+  const [lateSide, setLateSide] = useState<"" | "bride" | "groom" | "either">("");
   const [needElderly, setNeedElderly] = useState(false);
   const [needWheelchair, setNeedWheelchair] = useState(false);
+  const [lastLatePlacementCheck, setLastLatePlacementCheck] = useState<{
+    unitId: string;
+    hadRoomOnRequestedSide: boolean;
+  } | null>(null);
+  const [awayFromPicks, setAwayFromPicks] = useState<
+    Array<{ unitId: string; label: string; tableLabel: string; hard: boolean }>
+  >([]);
+  const [awayPickerValue, setAwayPickerValue] = useState<RuleUnitPick | null>(null);
   const [lastAddedUnitId, setLastAddedUnitId] = useState<string | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
+
+  const [ruleUnitA, setRuleUnitA] = useState<RuleUnitPick | null>(null);
+  const [ruleUnitB, setRuleUnitB] = useState<RuleUnitPick | null>(null);
+  const [ruleType, setRuleType] = useState<"apart" | "together" | "near">("apart");
+  const [ruleHard, setRuleHard] = useState(true);
+  const [ruleDistance, setRuleDistance] = useState(6);
+  const [ruleNote, setRuleNote] = useState("");
 
   const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
 
@@ -128,8 +259,11 @@ export function PlannerPage() {
     setLastAddedUnitId(null);
   }
 
-  async function runSolveAndPoll(activePasscode: string, cleanupUnitId?: string): Promise<void> {
-    const { runId } = await startSolve(overview.eventId, activePasscode);
+  async function pollRunId(
+    runId: string,
+    activePasscode: string,
+    cleanupUnitId?: string
+  ): Promise<void> {
     while (true) {
       const status = await pollSolveStatus(overview.eventId, runId, activePasscode);
       setSolveResult(status);
@@ -137,19 +271,34 @@ export function PlannerPage() {
         if (status.runStatus === "saved") {
           const refreshed = await fetchOverview(overview.eventId, activePasscode);
           setOverview(refreshed);
+          setLateLabel(nextLateFamilyLabel(refreshed.units));
           if (cleanupUnitId) {
             setLastAddedUnitId(cleanupUnitId);
           }
-        } else if (cleanupUnitId) {
-          await deleteUnit(overview.eventId, activePasscode, cleanupUnitId).catch(() => {});
+        } else {
+          if (cleanupUnitId) {
+            await deleteUnit(overview.eventId, activePasscode, cleanupUnitId).catch(() => {});
+          }
           const refreshed = await fetchOverview(overview.eventId, activePasscode).catch(() => null);
-          if (refreshed) setOverview(refreshed);
+          if (refreshed) {
+            setOverview(refreshed);
+            setLateLabel(nextLateFamilyLabel(refreshed.units));
+          }
           setLastAddedUnitId(null);
         }
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
+  }
+
+  async function runSolveAndPoll(
+    activePasscode: string,
+    cleanupUnitId?: string,
+    apartRules?: Array<{ unitIdA: string; unitIdB: string; hard: boolean }>
+  ): Promise<void> {
+    const { runId } = await startSolve(overview.eventId, activePasscode, apartRules);
+    await pollRunId(runId, activePasscode, cleanupUnitId);
   }
 
   async function handleSolve() {
@@ -180,15 +329,32 @@ export function PlannerPage() {
       setSolveError("Family label must be 1 to 40 characters.");
       return;
     }
+    if (!lateSide) {
+      setSolveError("Please choose a side (Bride, Groom, or Either).");
+      return;
+    }
     const needs: Array<"wheelchair" | "elderly"> = [];
     if (needElderly) needs.push("elderly");
     if (needWheelchair) needs.push("wheelchair");
+
+    const mappedSide: "bride" | "groom" | "shared" = lateSide === "either" ? "shared" : lateSide;
+    const hardApartIds = awayFromPicks.filter((p) => p.hard).map((p) => p.unitId);
+    const hadRoomOnRequestedSide = canFitOnRequestedSideWithoutMoving(
+      mappedSide,
+      lateSize,
+      needs,
+      overview.tables,
+      overview.units,
+      assignments,
+      hardApartIds
+    );
 
     setSolving(true);
     setAddingFamily(true);
     setSolveError(null);
     setSolveResult(null);
     setLastAddedUnitId(null);
+    setLastLatePlacementCheck(null);
 
     let createdUnitId: string | undefined;
     try {
@@ -199,12 +365,21 @@ export function PlannerPage() {
       const { unit } = await addLateUnit(overview.eventId, passcode, {
         label: trimmed,
         size: lateSize,
+        side: lateSide,
         needs,
         requestId,
       });
       createdUnitId = unit.id;
+      setLastLatePlacementCheck({ unitId: unit.id, hadRoomOnRequestedSide });
       setAddingFamily(false);
-      await runSolveAndPoll(passcode, createdUnitId);
+      const apartRules = awayFromPicks.map((p) => ({
+        unitIdA: unit.id,
+        unitIdB: p.unitId,
+        hard: p.hard,
+      }));
+      await runSolveAndPoll(passcode, createdUnitId, apartRules);
+      setAwayFromPicks([]);
+      setLateSide("");
     } catch (err) {
       setAddingFamily(false);
       if (createdUnitId && passcode) {
@@ -218,6 +393,65 @@ export function PlannerPage() {
       }
     } finally {
       setAddingFamily(false);
+      setSolving(false);
+    }
+  }
+
+  async function handleAddRule(e: FormEvent) {
+    e.preventDefault();
+    if (!passcode || solving || demoBusy) return;
+    if (!ruleUnitA || !ruleUnitB) {
+      setSolveError("Select both Family A and Family B from the search.");
+      return;
+    }
+    if (ruleUnitA.unitId === ruleUnitB.unitId) {
+      setSolveError("Choose two different families.");
+      return;
+    }
+    const trimmedNote = ruleNote.trim().slice(0, 80);
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      const { runId } = await createRuleAndSolve(overview.eventId, passcode, {
+        type: ruleType,
+        unit_ids: [ruleUnitA.unitId, ruleUnitB.unitId],
+        hard: ruleHard,
+        ...(ruleType === "near" ? { max_distance_m: ruleDistance } : {}),
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+      await pollRunId(runId, passcode);
+      setRuleUnitA(null);
+      setRuleUnitB(null);
+      setRuleNote("");
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not add rule");
+      }
+    } finally {
+      setSolving(false);
+    }
+  }
+
+  async function handleRemoveRule(ruleId: string) {
+    if (!passcode || solving || demoBusy) return;
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      const { runId } = await deleteRuleAndSolve(overview.eventId, passcode, ruleId);
+      await pollRunId(runId, passcode);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not remove rule");
+      }
+    } finally {
       setSolving(false);
     }
   }
@@ -238,6 +472,31 @@ export function PlannerPage() {
         setAuthError("Incorrect passcode");
       } else {
         setSolveError(err instanceof Error ? err.message : "Undo failed");
+      }
+    } finally {
+      setSolving(false);
+    }
+  }
+
+  async function handleRemoveAllLateFamilies() {
+    if (!passcode || solving || demoBusy) return;
+    const lateIds = overview.units.filter((u) => u.id.startsWith("U_LATE_")).map((u) => u.id);
+    if (lateIds.length === 0) return;
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      for (const uid of lateIds) {
+        await deleteUnit(overview.eventId, passcode, uid);
+      }
+      setLastAddedUnitId(null);
+      await runSolveAndPoll(passcode);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not remove late families");
       }
     } finally {
       setSolving(false);
@@ -412,18 +671,30 @@ export function PlannerPage() {
           <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE2D0] pb-3">
               <h2 className="font-serif text-base font-bold text-[#5C162E]">Add late family</h2>
-              <button
-                type="button"
-                onClick={handleToggleDemoFiller}
-                disabled={demoBusy || solving}
-                className="min-h-[44px] rounded-lg border border-[#8A5A44]/40 bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E] hover:bg-[#EFE2D0] disabled:opacity-60"
-              >
-                {demoBusy
-                  ? "Updating…"
-                  : hasDemoFiller
-                  ? "Remove demo filler"
-                  : "Demo: no free table"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {overview.units.some((u) => u.id.startsWith("U_LATE_")) && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAllLateFamilies}
+                    disabled={demoBusy || solving}
+                    className="min-h-[44px] rounded-lg border border-[#8B1E24]/40 bg-[#FDF2F2] px-3 text-xs font-semibold text-[#8B1E24] hover:bg-[#FADBD8] disabled:opacity-60"
+                  >
+                    Remove all late families
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleDemoFiller}
+                  disabled={demoBusy || solving}
+                  className="min-h-[44px] rounded-lg border border-[#8A5A44]/40 bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E] hover:bg-[#EFE2D0] disabled:opacity-60"
+                >
+                  {demoBusy
+                    ? "Updating…"
+                    : hasDemoFiller
+                    ? "Remove demo filler"
+                    : "Demo: no free table"}
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleAddLateFamily} className="mt-3 flex flex-wrap items-end gap-3">
@@ -450,6 +721,33 @@ export function PlannerPage() {
                 />
               </label>
 
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { value: "bride", text: "Bride" },
+                      { value: "groom", text: "Groom" },
+                      { value: "either", text: "Either" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setLateSide(opt.value)}
+                      aria-pressed={lateSide === opt.value}
+                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
+                        lateSide === opt.value
+                          ? "bg-[#5C162E] text-[#FAF5EE]"
+                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                 <input
                   type="checkbox"
@@ -459,6 +757,33 @@ export function PlannerPage() {
                 />
                 Elderly
               </label>
+
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { value: "bride", text: "Bride" },
+                      { value: "groom", text: "Groom" },
+                      { value: "either", text: "Either" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setLateSide(opt.value)}
+                      aria-pressed={lateSide === opt.value}
+                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
+                        lateSide === opt.value
+                          ? "bg-[#5C162E] text-[#FAF5EE]"
+                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                 <input
@@ -472,12 +797,239 @@ export function PlannerPage() {
 
               <button
                 type="submit"
-                disabled={solving}
+                disabled={solving || demoBusy}
                 className="min-h-[44px] rounded-lg bg-[#5C162E] px-4 text-sm font-semibold text-[#FAF5EE] transition hover:bg-[#741D3B] disabled:opacity-60"
               >
                 {solving ? "Working…" : "Add & Solve"}
               </button>
             </form>
+
+            <div className="mt-3 border-t border-[#EFE2D0] pt-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <RuleFamilyPicker
+                  id="late-away-from"
+                  label="Keep away from (optional)"
+                  selected={awayPickerValue}
+                  onSelect={(pick) => {
+                    if (pick && !awayFromPicks.some((p) => p.unitId === pick.unitId)) {
+                      setAwayFromPicks((prev) => [
+                        ...prev,
+                        { unitId: pick.unitId, label: pick.label, tableLabel: pick.tableLabel, hard: true },
+                      ]);
+                    }
+                    setAwayPickerValue(null);
+                  }}
+                  units={overview.units}
+                  assignments={assignments}
+                  tables={overview.tables}
+                  disabled={solving || demoBusy}
+                />
+              </div>
+              {awayFromPicks.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {awayFromPicks.map((p) => (
+                    <span
+                      key={p.unitId}
+                      className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[#D4BFA8] bg-[#FAF5EE] px-3 py-1 text-xs text-[#5C162E]"
+                    >
+                      <span>
+                        {p.label} (Table {p.tableLabel})
+                      </span>
+                      <button
+                        type="button"
+                        disabled={solving || demoBusy}
+                        onClick={() =>
+                          setAwayFromPicks((prev) =>
+                            prev.map((item) =>
+                              item.unitId === p.unitId ? { ...item, hard: !item.hard } : item
+                            )
+                          )
+                        }
+                        className="rounded bg-[#EFE2D0] px-1.5 py-0.5 font-semibold"
+                      >
+                        {p.hard ? "Hard" : "Soft"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={solving || demoBusy}
+                        aria-label={`Remove ${p.label}`}
+                        onClick={() =>
+                          setAwayFromPicks((prev) => prev.filter((item) => item.unitId !== p.unitId))
+                        }
+                        className="font-bold text-[#8B1E24]"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Seating Rules Panel (Planner Only) */}
+        {isUnlocked && (
+          <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm space-y-3">
+            <div className="border-b border-[#EFE2D0] pb-2">
+              <h2 className="font-serif text-base font-bold text-[#5C162E]">Seating rules</h2>
+              <p className="mt-0.5 text-xs text-[#6E4942]">
+                Rules apply to families. To separate two people in the same family, split the family first.
+              </p>
+            </div>
+
+            <form onSubmit={handleAddRule} className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <RuleFamilyPicker
+                  id="rule-family-a"
+                  label="Family A"
+                  selected={ruleUnitA}
+                  onSelect={setRuleUnitA}
+                  units={overview.units}
+                  assignments={assignments}
+                  tables={overview.tables}
+                  disabled={solving || demoBusy}
+                />
+                <RuleFamilyPicker
+                  id="rule-family-b"
+                  label="Family B"
+                  selected={ruleUnitB}
+                  onSelect={setRuleUnitB}
+                  units={overview.units}
+                  assignments={assignments}
+                  tables={overview.tables}
+                  disabled={solving || demoBusy}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                  Rule
+                  <select
+                    value={ruleType}
+                    disabled={solving || demoBusy}
+                    onChange={(e) =>
+                      setRuleType(e.target.value as "apart" | "together" | "near")
+                    }
+                    className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+                  >
+                    <option value="apart">Keep apart</option>
+                    <option value="together">Seat together</option>
+                    <option value="near">Seat near</option>
+                  </select>
+                </label>
+
+                {ruleType === "near" && (
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                    Max distance (m)
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      step={0.5}
+                      disabled={solving || demoBusy}
+                      value={ruleDistance}
+                      onChange={(e) => setRuleDistance(Math.max(1, Number(e.target.value) || 4))}
+                      className="min-h-[44px] w-28 rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+                    />
+                  </label>
+                )}
+
+                <fieldset className="flex flex-col gap-1">
+                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { value: "bride", text: "Bride" },
+                      { value: "groom", text: "Groom" },
+                      { value: "either", text: "Either" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setLateSide(opt.value)}
+                      aria-pressed={lateSide === opt.value}
+                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
+                        lateSide === opt.value
+                          ? "bg-[#5C162E] text-[#FAF5EE]"
+                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
+                  <input
+                    type="checkbox"
+                    checked={ruleHard}
+                    disabled={solving || demoBusy}
+                    onChange={(e) => setRuleHard(e.target.checked)}
+                    className="h-4 w-4 accent-[#5C162E]"
+                  />
+                  {ruleHard ? "Hard rule (must hold)" : "Soft preference"}
+                </label>
+
+                <label className="flex flex-1 min-w-[180px] flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                  Note (optional, max 80 chars)
+                  <input
+                    type="text"
+                    maxLength={80}
+                    disabled={solving || demoBusy}
+                    value={ruleNote}
+                    onChange={(e) => setRuleNote(e.target.value)}
+                    placeholder="Reason for this rule…"
+                    className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={solving || demoBusy || !ruleUnitA || !ruleUnitB}
+                  className="min-h-[44px] rounded-lg bg-[#5C162E] px-4 text-sm font-semibold text-[#FAF5EE] transition hover:bg-[#741D3B] disabled:opacity-60"
+                >
+                  {solving ? "Working…" : "Add rule & Solve"}
+                </button>
+              </div>
+            </form>
+
+            <div className="border-t border-[#EFE2D0] pt-3">
+              <p className="text-xs font-semibold text-[#5C162E]">
+                Active rules ({overview.rules.length})
+              </p>
+              {overview.rules.length === 0 ? (
+                <p className="mt-1 text-xs text-[#6E4942]">No rules configured.</p>
+              ) : (
+                <ul className="mt-2 max-h-60 divide-y divide-[#EFE2D0] overflow-y-auto text-xs">
+                  {overview.rules.map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="text-[#2E131B]">
+                          {formatRuleSummary(r, overview.units, assignments, overview.tables)}
+                        </p>
+                        {r.note && <p className="text-[11px] text-[#6E4942]">Note: {r.note}</p>}
+                      </div>
+                      {(r.type === "apart" || r.type === "together" || r.type === "near") && (
+                        <button
+                          type="button"
+                          disabled={solving || demoBusy}
+                          onClick={() => handleRemoveRule(r.id)}
+                          className="min-h-[44px] rounded-lg border border-[#8B1E24]/40 px-3 text-xs font-semibold text-[#8B1E24] hover:bg-[#FDF2F2] disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         )}
 
@@ -516,15 +1068,35 @@ export function PlannerPage() {
                 {addedUnits.length > 0 && (
                   <p className="text-xs text-[#5C162E]">
                     Added:{" "}
-                    {addedUnits.map((a, idx) => (
-                      <span key={a.unitId}>
-                        {idx > 0 ? ", " : ""}
-                        {a.label} ({a.size} guests) → Table {tblLabel(a.toTable)}
-                        {tblLabel(a.toTable) !== a.toTable && (
-                          <span className="ml-1 text-[11px] text-[#8A5A44]">({a.toTable})</span>
-                        )}
-                      </span>
-                    ))}
+                    {addedUnits.map((a, idx) => {
+                      const tObj = overview.tables.find((t) => t.id === a.toTable);
+                      const uObj = overview.units.find((u) => u.id === a.unitId);
+                      const tSide = tObj?.side ?? "shared";
+                      const uSide = uObj?.side ?? "shared";
+                      const tLbl = tblLabel(a.toTable);
+                      let sideNote = "";
+                      if (uSide === "shared") {
+                        sideNote = `placed at Table ${tLbl}`;
+                      } else if (tSide === uSide || tSide === "shared") {
+                        sideNote = `Table ${tLbl}, ${uSide} side`;
+                      } else if (
+                        lastLatePlacementCheck?.unitId === a.unitId &&
+                        !lastLatePlacementCheck.hadRoomOnRequestedSide
+                      ) {
+                        sideNote = `placed at Table ${tLbl} (${tSide} side): no free seats on the ${uSide} side without moving guests`;
+                      } else {
+                        sideNote = `placed at Table ${tLbl} (${tSide} side)`;
+                      }
+                      return (
+                        <span key={a.unitId}>
+                          {idx > 0 ? ", " : ""}
+                          {a.label} ({a.size} guests) → {sideNote}
+                          {tLbl !== a.toTable && (
+                            <span className="ml-1 text-[11px] text-[#8A5A44]">({a.toTable})</span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </p>
                 )}
 
@@ -570,7 +1142,7 @@ export function PlannerPage() {
                 <ul className="list-disc space-y-1 pl-5 text-sm text-[#4A2C2A]">
                   {(solveResult.conflicts ?? []).map((c, idx) => (
                     <li key={idx}>
-                      {formatConflictPlainEnglish(c, overview.rules, overview.units)}
+                      {formatConflictPlainEnglish(c, overview.rules, overview.units, assignments, overview.tables)}
                     </li>
                   ))}
                 </ul>
@@ -698,8 +1270,13 @@ export function PlannerPage() {
                             : "bg-white text-[#2E131B] hover:bg-[#FAF5EE]"
                         }`}
                       >
-                        <span>
-                          {item.label} ({item.size})
+                        <span className="flex items-center gap-2">
+                          <span>
+                            {item.label} ({item.size})
+                          </span>
+                          <span className="rounded bg-[#FAF5EE] border border-[#E2D0BA] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
+                            {formatSideBadge(item.side)}
+                          </span>
                         </span>
                         <span className="font-semibold text-[#5C162E]">
                           Table {item.tableLabel}
@@ -842,6 +1419,9 @@ export function PlannerPage() {
                       <p className="text-sm font-semibold text-[#2E131B]">{unit.label}</p>
                       <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-[#6E4942]">
                         <span>{unit.size} guests</span>
+                        <span className="rounded border border-[#E2D0BA] bg-[#FAF5EE] px-1.5 py-0.5 font-medium text-[#5C162E]">
+                          {formatSideBadge(unit.side)}
+                        </span>
                         <span>· {unit.status}</span>
                         {unit.id.startsWith("U_FILL_") && (
                           <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 font-medium text-[#5C162E]">
@@ -864,6 +1444,30 @@ export function PlannerPage() {
                 ))}
               </ul>
             )}
+
+            {(() => {
+              const tableRules = rulesAffectingTable(
+                selectedTable.id,
+                overview.rules,
+                assignments,
+                overview.units,
+                overview.tables
+              );
+              return (
+                <div className="mt-3 border-t border-[#EFE2D0] pt-3">
+                  <p className="text-xs font-semibold text-[#5C162E]">Rules at this table</p>
+                  {tableRules.length === 0 ? (
+                    <p className="mt-1 text-xs text-[#6E4942]">No special rules for these families.</p>
+                  ) : (
+                    <ul className="mt-1 space-y-1 text-xs text-[#2E131B]">
+                      {tableRules.map((desc, idx) => (
+                        <li key={idx}>{desc}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })()}
           </section>
         )}
       </main>

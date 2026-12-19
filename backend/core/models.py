@@ -84,6 +84,7 @@ class Rule:
     hard: bool = True
     table_id: str | None = None
     max_distance_m: float | None = None
+    note: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -92,6 +93,7 @@ class Rule:
     def from_dict(cls, data: dict[str, Any]) -> Rule:
         table_id = data.get("table_id")
         max_dist = data.get("max_distance_m")
+        note = data.get("note")
         return cls(
             id=str(data["id"]),
             type=data["type"],
@@ -99,6 +101,7 @@ class Rule:
             hard=bool(data["hard"]),
             table_id=str(table_id) if table_id is not None else None,
             max_distance_m=float(max_dist) if max_dist is not None else None,
+            note=str(note) if note is not None else None,
         )
 
 

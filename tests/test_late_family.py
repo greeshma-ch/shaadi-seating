@@ -31,12 +31,15 @@ def test_add_and_delete_late_unit_validation_and_idempotency(monkeypatch) -> Non
 
     headers = {"X-Planner-Passcode": "secret-pass"}
 
-    # Invalid labels & needs -> 400
+    # Invalid labels, needs & side -> 400
     for bad_body in [
-        {"label": "   ", "size": 4},
-        {"label": "A" * 41, "size": 4},
-        {"label": "Valid", "size": 4, "needs": ["unknown_need"]},
-        {"label": "Valid", "size": 0},
+        {"label": "   ", "size": 4, "side": "bride"},
+        {"label": "A" * 41, "size": 4, "side": "bride"},
+        {"label": "Valid", "size": 4, "side": "bride", "needs": ["unknown_need"]},
+        {"label": "Valid", "size": 0, "side": "bride"},
+        {"label": "Valid", "size": 4},
+        {"label": "Valid", "size": 4, "side": "shared"},
+        {"label": "Valid", "size": 4, "side": "invalid"},
     ]:
         bad = api_app.lambda_handler(
             {
@@ -49,8 +52,8 @@ def test_add_and_delete_late_unit_validation_and_idempotency(monkeypatch) -> Non
         )
         assert bad["statusCode"] == 400
 
-    # Idempotent requestId: 201 then 200, only one unit created, no guest code returned
-    payload = {"label": "  Mehta Late  ", "size": 6, "needs": ["elderly"], "requestId": "req-123"}
+    # Idempotent requestId: 201 then 200, only one unit created, "either" maps to "shared", no guest code returned
+    payload = {"label": "  Mehta Late  ", "size": 6, "side": "either", "needs": ["elderly"], "requestId": "req-123"}
     r1 = api_app.lambda_handler(
         {
             "requestContext": {"http": {"method": "POST", "path": "/events/ev1/units"}},
@@ -63,6 +66,7 @@ def test_add_and_delete_late_unit_validation_and_idempotency(monkeypatch) -> Non
     assert r1["statusCode"] == 201
     u1 = json.loads(r1["body"])["unit"]
     assert u1["label"] == "Mehta Late"
+    assert u1["side"] == "shared"
     assert u1["status"] == "expected"
     assert "code" not in u1
 
@@ -157,7 +161,7 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
             "requestContext": {"http": {"method": "POST", "path": f"/events/{ev.id}/units"}},
             "pathParameters": {"id": ev.id},
             "headers": headers,
-            "body": json.dumps({"label": "Late Six", "size": 6, "needs": [], "requestId": "df-late6"}),
+            "body": json.dumps({"label": "Late Six", "size": 6, "side": "bride", "needs": [], "requestId": "df-late6"}),
         },
         None,
     )
@@ -199,7 +203,7 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
         None,
     )
     assert rem_resp["statusCode"] == 200
-    assert json.loads(rem_resp["body"])["version"] == 4
+    assert json.loads(rem_resp["body"])["version"] == 5
     assert not any(
         sk.startswith(("UNIT#U_FILL_", "UNIT#U_LATE_", "RULE#R_FILL_")) for (_, sk) in store
     )
@@ -258,7 +262,7 @@ def test_late_family_forces_moves_while_arrived_unit_stays_put(monkeypatch) -> N
             "requestContext": {"http": {"method": "POST", "path": "/events/ev-late/units"}},
             "pathParameters": {"id": "ev-late"},
             "headers": {"X-Planner-Passcode": "secret-pass"},
-            "body": json.dumps({"label": "Late Six", "size": 6, "needs": [], "requestId": "late6"}),
+            "body": json.dumps({"label": "Late Six", "size": 6, "side": "either", "needs": [], "requestId": "late6"}),
         },
         None,
     )

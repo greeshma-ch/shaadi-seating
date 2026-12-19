@@ -172,12 +172,14 @@ def _build_model(
                 if table.warmth > 0:
                     pref_terms.append(2 * table.warmth * x[i, j])
 
-        # 2. Side preference (weight 2 per non-shared unit)
+        # 2. Side preference (+5 matching side, +2 shared table, 0 opposite side)
         for i, unit in enumerate(units):
             if unit.side != "shared":
-                max_total_pref += 2
+                max_total_pref += 5
                 for j, table in enumerate(tables):
                     if table.side == unit.side:
+                        pref_terms.append(5 * x[i, j])
+                    elif table.side == "shared":
                         pref_terms.append(2 * x[i, j])
 
         # 3. Soft rules

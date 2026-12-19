@@ -50,28 +50,118 @@ export function seatPosition(
   };
 }
 
+function formatRuleFromViewpoint(
+  rule: Rule,
+  subjectId: string,
+  unitById: Map<string, Pick<Unit, "id" | "label">>,
+  assignmentByUnit: Map<string, string>,
+  tableLabelById: Map<string, string>,
+  subjectTableId?: string
+): string {
+  const isHard = Boolean(rule.hard);
+  const otherIds = rule.unit_ids.filter((uid) => uid !== subjectId);
+  const otherNames = otherIds
+    .map((uid) => unitById.get(uid)?.label ?? "another family")
+    .join(" & ");
+
+  let core: string;
+  switch (rule.type) {
+    case "apart":
+      core = `${isHard ? "Must sit apart from" : "Prefers to sit apart from"} ${otherNames}`;
+      break;
+    case "together":
+      core = `${isHard ? "Must sit with" : "Prefers to sit with"} ${otherNames}`;
+      break;
+    case "near":
+      core = `${isHard ? "Must be near" : "Prefers to be near"} ${otherNames} (within ${rule.max_distance_m ?? "?"} m)`;
+      break;
+    case "fixed_table":
+      core = `${isHard ? "Must" : "Prefers"} · Reserved at this table`;
+      break;
+    case "avoid_draught":
+      core = `${isHard ? "Must" : "Prefers"} · Kept away from draughty tables`;
+      break;
+    default:
+      core = `${isHard ? "Must" : "Prefers"} · Seating constraint with ${otherNames}`;
+  }
+
+  if (rule.type === "apart" || rule.type === "together" || rule.type === "near") {
+    const notes: string[] = [];
+    for (const oid of otherIds) {
+      const otherTid = assignmentByUnit.get(oid);
+      if (subjectTableId && otherTid && otherTid === subjectTableId && rule.type === "apart") {
+        notes.push("Conflict: both are seated here");
+      } else if (otherTid && (!subjectTableId || otherTid !== subjectTableId)) {
+        const lbl = tableLabelById.get(otherTid) ?? otherTid;
+        notes.push(`(now at Table ${lbl})`);
+      }
+    }
+    if (notes.length > 0) {
+      core = `${core} ${notes.join(" ")}`;
+    }
+  }
+
+  return core;
+}
+
+/** Shared plain-English rule summary for Rules panel and infeasible conflict messages. */
+export function formatRuleSummary(
+  rule: Rule,
+  units: ReadonlyArray<Pick<Unit, "id" | "label">>,
+  assignments: ReadonlyArray<[string, string]> = [],
+  tables: ReadonlyArray<Pick<Table, "id" | "label">> = []
+): string {
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const assignmentByUnit = new Map(assignments);
+  const tableLabelById = new Map(tables.map((t) => [t.id, tableDisplayLabel(t)]));
+
+  const subjectId = rule.unit_ids[0] ?? "";
+  const subjectName = unitById.get(subjectId)?.label ?? "Family";
+  const subjectTid = assignmentByUnit.get(subjectId);
+  const subjectWhere = subjectTid ? ` (Table ${tableLabelById.get(subjectTid) ?? subjectTid})` : "";
+  const text = formatRuleFromViewpoint(
+    rule,
+    subjectId,
+    unitById,
+    assignmentByUnit,
+    tableLabelById,
+    subjectTid
+  );
+  return `${subjectName}${subjectWhere}: ${text}`;
+}
+
 export function rulesAffectingTable(
   tableId: string,
   rules: Rule[],
   assignments: Array<[string, string]>,
-  units: Unit[]
+  units: Unit[],
+  tables: ReadonlyArray<Pick<Table, "id" | "label">> = []
 ): string[] {
   const unitById = new Map(units.map((u) => [u.id, u]));
-  const unitsAtTable = new Set(
-    assignments.filter(([, tid]) => tid === tableId).map(([uid]) => uid)
-  );
+  const assignmentByUnit = new Map(assignments);
+  const tableLabelById = new Map(tables.map((t) => [t.id, tableDisplayLabel(t)]));
+  const seatedUnits = assignments
+    .filter(([, tid]) => tid === tableId)
+    .map(([uid]) => unitById.get(uid))
+    .filter((u): u is Unit => Boolean(u));
 
   const descriptions: string[] = [];
-  for (const rule of rules) {
-    const touchesSeatedUnit = rule.unit_ids.some((uid) => unitsAtTable.has(uid));
-    const isFixedHere = rule.type === "fixed_table" && rule.table_id === tableId;
-    if (!touchesSeatedUnit && !isFixedHere) continue;
+  for (const unit of seatedUnits) {
+    for (const rule of rules) {
+      const touchesUnit = rule.unit_ids.includes(unit.id);
+      const isFixedHere = rule.type === "fixed_table" && rule.table_id === tableId && touchesUnit;
+      if (!touchesUnit && !isFixedHere) continue;
 
-    const names = rule.unit_ids
-      .map((uid) => unitById.get(uid)?.label ?? uid)
-      .join(" & ");
-    const tag = rule.hard ? "Hard" : "Soft";
-    descriptions.push(`${tag} ${rule.type}: ${names}`);
+      const text = formatRuleFromViewpoint(
+        rule,
+        unit.id,
+        unitById,
+        assignmentByUnit,
+        tableLabelById,
+        tableId
+      );
+      descriptions.push(`${unit.label}: ${text}`);
+    }
   }
   return descriptions;
 }
@@ -107,29 +197,29 @@ export function compareTableLabels(
 export interface FamilySearchResult {
   label: string;
   size: number;
+  side: string;
   tableId: string;
   tableLabel: string;
 }
 
-/**
- * Search seated families by label (plain text, case-insensitive, capped at 40 chars).
- * Ranks whole-word matches first, then word/label prefixes, then substrings.
- * Returns only label, size, and table identifiers — never guest codes or private fields.
- */
-export function searchFamilies(
+export interface RuleUnitPick extends FamilySearchResult {
+  unitId: string;
+}
+
+function rankFamilyMatches(
   query: string,
-  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size" | "side">>,
   assignments: ReadonlyArray<[string, string]>,
   tables: ReadonlyArray<Pick<Table, "id" | "label">>,
   limit = 8
-): FamilySearchResult[] {
+): RuleUnitPick[] {
   const q = query.trim().slice(0, 40).toLowerCase();
   if (!q) return [];
 
   const tableById = new Map(tables.map((t) => [t.id, t]));
   const tableIdByUnit = new Map(assignments.map(([uid, tid]) => [uid, tid]));
 
-  const ranked: Array<{ rank: number; result: FamilySearchResult }> = [];
+  const ranked: Array<{ rank: number; result: RuleUnitPick }> = [];
   for (const unit of units) {
     const tid = tableIdByUnit.get(unit.id);
     if (!tid) continue;
@@ -154,8 +244,10 @@ export function searchFamilies(
     ranked.push({
       rank,
       result: {
+        unitId: unit.id,
         label: unit.label,
         size: unit.size,
+        side: unit.side,
         tableId: table.id,
         tableLabel: tableDisplayLabel(table),
       },
@@ -175,5 +267,86 @@ export function searchFamilies(
   });
 
   return ranked.slice(0, limit).map((item) => item.result);
+}
+
+/**
+ * Search seated families by label (plain text, case-insensitive, capped at 40 chars).
+ * Ranks exact, whole-word, prefix, then substring matches.
+ * Returns only label, size, side, and table identifiers — never guest codes or private fields.
+ */
+export function searchFamilies(
+  query: string,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size" | "side">>,
+  assignments: ReadonlyArray<[string, string]>,
+  tables: ReadonlyArray<Pick<Table, "id" | "label">>,
+  limit = 8
+): FamilySearchResult[] {
+  return rankFamilyMatches(query, units, assignments, tables, limit).map(
+    ({ label, size, side, tableId, tableLabel }) => ({ label, size, side, tableId, tableLabel })
+  );
+}
+
+/** Search seated families for planner rule-building (includes internal `unitId`). */
+export function searchUnitsForRule(
+  query: string,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size" | "side">>,
+  assignments: ReadonlyArray<[string, string]>,
+  tables: ReadonlyArray<Pick<Table, "id" | "label">>,
+  limit = 8
+): RuleUnitPick[] {
+  return rankFamilyMatches(query, units, assignments, tables, limit);
+}
+
+export function formatSideBadge(side: string): string {
+  if (side === "bride") return "Bride";
+  if (side === "groom") return "Groom";
+  return "Shared";
+}
+
+/**
+ * Check whether at least one table on the requested side (including shared tables)
+ * can fit a late family without moving any currently seated guests.
+ */
+export function canFitOnRequestedSideWithoutMoving(
+  requestedSide: "bride" | "groom" | "shared",
+  size: number,
+  needs: ReadonlyArray<"wheelchair" | "elderly">,
+  tables: ReadonlyArray<Table>,
+  units: ReadonlyArray<Unit>,
+  assignments: ReadonlyArray<[string, string]>,
+  hardApartUnitIds: ReadonlyArray<string> = []
+): boolean {
+  if (requestedSide === "shared") return true;
+
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const usedSeats = new Map<string, number>();
+  const usedWheelchair = new Map<string, number>();
+  const blockedTables = new Set<string>();
+  const apartSet = new Set(hardApartUnitIds);
+
+  for (const [uid, tid] of assignments) {
+    const u = unitById.get(uid);
+    if (!u) continue;
+    usedSeats.set(tid, (usedSeats.get(tid) ?? 0) + u.size);
+    if (u.needs.includes("wheelchair")) {
+      usedWheelchair.set(tid, (usedWheelchair.get(tid) ?? 0) + 1);
+    }
+    if (apartSet.has(uid)) {
+      blockedTables.add(tid);
+    }
+  }
+
+  for (const t of tables) {
+    if (t.side !== requestedSide && t.side !== "shared") continue;
+    if (blockedTables.has(t.id)) continue;
+    if (needs.includes("elderly") && t.draught) continue;
+    if (needs.includes("wheelchair") && t.wheelchair_spots - (usedWheelchair.get(t.id) ?? 0) < 1) {
+      continue;
+    }
+    if (t.capacity - (usedSeats.get(t.id) ?? 0) >= size) {
+      return true;
+    }
+  }
+  return false;
 }
 
