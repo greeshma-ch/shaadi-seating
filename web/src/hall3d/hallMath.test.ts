@@ -16,6 +16,7 @@ import {
   searchUnitsForRule,
   seatPosition,
   tableDisplayLabel,
+  validateLateFamilySubmission,
 } from "./hallMath.ts";
 
 test("distanceToMandap computes Euclidean distance in metres to mandap fixture", () => {
@@ -279,5 +280,10 @@ test("canFitOnRequestedSideWithoutMoving checks free seats, draught/wheelchair, 
   assert.equal(canFitOnRequestedSideWithoutMoving("bride", 2, ["elderly"], tables, units, assignments), false);
   // "shared" ("either") accepts any side
   assert.equal(canFitOnRequestedSideWithoutMoving("shared", 5, [], tables, units, assignments), true);
+
+  // Late family validation blocks missing side and allows valid side
+  assert.equal(validateLateFamilySubmission("Late family 1", ""), "Please choose a side (Bride, Groom, or Either).");
+  assert.equal(validateLateFamilySubmission("Late family 1", "bride"), null);
+  assert.equal(validateLateFamilySubmission("Late family 1", "either"), null);
 });
 

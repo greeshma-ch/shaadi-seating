@@ -7,6 +7,7 @@ import {
   rulesAffectingTable,
   searchFamilies,
   searchUnitsForRule,
+  validateLateFamilySubmission,
   type FamilySearchResult,
   type RuleUnitPick,
 } from "../hall3d/hallMath";
@@ -325,14 +326,12 @@ export function PlannerPage() {
     e.preventDefault();
     if (!passcode || solving) return;
     const trimmed = lateLabel.trim();
-    if (!trimmed || trimmed.length > 40) {
-      setSolveError("Family label must be 1 to 40 characters.");
+    const validationError = validateLateFamilySubmission(trimmed, lateSide);
+    if (validationError) {
+      setSolveError(validationError);
       return;
     }
-    if (!lateSide) {
-      setSolveError("Please choose a side (Bride, Groom, or Either).");
-      return;
-    }
+    if (!lateSide) return;
     const needs: Array<"wheelchair" | "elderly"> = [];
     if (needElderly) needs.push("elderly");
     if (needWheelchair) needs.push("wheelchair");
@@ -758,33 +757,6 @@ export function PlannerPage() {
                 Elderly
               </label>
 
-              <fieldset className="flex flex-col gap-1">
-                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      { value: "bride", text: "Bride" },
-                      { value: "groom", text: "Groom" },
-                      { value: "either", text: "Either" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setLateSide(opt.value)}
-                      aria-pressed={lateSide === opt.value}
-                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
-                        lateSide === opt.value
-                          ? "bg-[#5C162E] text-[#FAF5EE]"
-                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
-                      }`}
-                    >
-                      {opt.text}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                 <input
                   type="checkbox"
@@ -935,34 +907,7 @@ export function PlannerPage() {
                   </label>
                 )}
 
-                <fieldset className="flex flex-col gap-1">
-                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      { value: "bride", text: "Bride" },
-                      { value: "groom", text: "Groom" },
-                      { value: "either", text: "Either" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setLateSide(opt.value)}
-                      aria-pressed={lateSide === opt.value}
-                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
-                        lateSide === opt.value
-                          ? "bg-[#5C162E] text-[#FAF5EE]"
-                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
-                      }`}
-                    >
-                      {opt.text}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                   <input
                     type="checkbox"
                     checked={ruleHard}

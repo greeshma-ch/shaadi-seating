@@ -303,6 +303,20 @@ export function formatSideBadge(side: string): string {
   return "Shared";
 }
 
+export function validateLateFamilySubmission(
+  label: string,
+  side: "" | "bride" | "groom" | "either"
+): string | null {
+  const trimmed = label.trim();
+  if (!trimmed || trimmed.length > 40) {
+    return "Family label must be 1 to 40 characters.";
+  }
+  if (!side) {
+    return "Please choose a side (Bride, Groom, or Either).";
+  }
+  return null;
+}
+
 /**
  * Check whether at least one table on the requested side (including shared tables)
  * can fit a late family without moving any currently seated guests.

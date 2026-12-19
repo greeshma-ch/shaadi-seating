@@ -176,10 +176,11 @@ def test_rule_validation_contradictions_duplicates_and_codes(monkeypatch) -> Non
     _, err = api_app._validate_new_rule({"type": "apart", "unit_ids": [units[0]["id"], units[1]["id"]], "hard": True, "note": "x" * 81}, tables, units, rules)
     assert err is not None and err["statusCode"] == 400
 
-    # Valid apart rule -> ok, then duplicate -> 409, then contradicting together -> 400
+    # Valid apart rule -> ok (no stray 'side' field stored), then duplicate -> 409, then contradicting together -> 400
     rule_data, err = api_app._validate_new_rule({"type": "apart", "unit_ids": [units[0]["id"], units[1]["id"]], "hard": True, "note": "Keep apart"}, tables, units, rules)
     assert err is None and rule_data is not None
     assert rule_data["id"].startswith("R_PLANNER_")
+    assert "side" not in rule_data
     rules_with_new = rules + [rule_data]
 
     _, err_dup = api_app._validate_new_rule({"type": "apart", "unit_ids": [units[1]["id"], units[0]["id"]], "hard": False}, tables, units, rules_with_new)
