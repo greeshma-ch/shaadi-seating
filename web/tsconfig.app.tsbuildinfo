@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/map/floorplansvg.tsx","./src/planner/plannerpage.tsx","./src/planner/api.ts","./src/planner/types.ts"],"version":"5.7.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/hall3d/hall3dview.tsx","./src/hall3d/hallmath.ts","./src/map/floorplansvg.tsx","./src/map/venuefixtures.ts","./src/planner/plannerpage.tsx","./src/planner/api.ts","./src/planner/types.ts"],"version":"5.7.3"}

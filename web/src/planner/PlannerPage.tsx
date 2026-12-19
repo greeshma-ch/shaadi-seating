@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
+
+const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
 import {
   addDemoFiller,
   addLateUnit,
@@ -41,6 +43,7 @@ export function PlannerPage() {
   const [selectedTableId, setSelectedTableId] = useState<string | null>(
     SAMPLE_OVERVIEW.tables[0]?.id ?? null
   );
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
 
   const [solving, setSolving] = useState(false);
   const [addingFamily, setAddingFamily] = useState(false);
@@ -498,19 +501,65 @@ export function PlannerPage() {
           </section>
         )}
 
-        {/* SVG Floor Plan */}
-        <FloorPlanSvg
-          tables={overview.tables}
-          units={overview.units}
-          assignments={assignments}
-          selectedTableId={selectedTableId}
-          onSelectTable={setSelectedTableId}
-          movedFromTableIds={movedFromTableIds}
-          movedToTableIds={movedToTableIds}
-        />
+        {/* View Mode Toggle (2D Map / 3D Hall) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl border border-[#E2D0BA] bg-[#FFFBF5] p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("2d")}
+              className={`min-h-[44px] rounded-lg px-4 text-xs font-semibold ${
+                viewMode === "2d" ? "bg-[#5C162E] text-[#FAF5EE]" : "text-[#5C162E]"
+              }`}
+            >
+              2D Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("3d")}
+              className={`min-h-[44px] rounded-lg px-4 text-xs font-semibold ${
+                viewMode === "3d" ? "bg-[#5C162E] text-[#FAF5EE]" : "text-[#5C162E]"
+              }`}
+            >
+              3D Hall &amp; Seat View
+            </button>
+          </div>
+        </div>
 
-        {/* Selected Table Details */}
-        {selectedTable && (
+        {/* 2D SVG Floor Plan or Lazy-Loaded 3D Hall */}
+        {viewMode === "3d" ? (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-8 text-center text-sm text-[#5C162E]">
+                Loading 3D hall view…
+              </div>
+            }
+          >
+            <Hall3DView
+              tables={overview.tables}
+              units={overview.units}
+              rules={overview.rules}
+              assignments={assignments}
+              selectedTableId={selectedTableId}
+              onSelectTable={setSelectedTableId}
+              movedDetails={movedDetails}
+              addedUnits={addedUnits}
+              onFallbackTo2D={() => setViewMode("2d")}
+            />
+          </Suspense>
+        ) : (
+          <FloorPlanSvg
+            tables={overview.tables}
+            units={overview.units}
+            assignments={assignments}
+            selectedTableId={selectedTableId}
+            onSelectTable={setSelectedTableId}
+            movedFromTableIds={movedFromTableIds}
+            movedToTableIds={movedToTableIds}
+          />
+        )}
+
+        {/* Selected Table Details (2D mode; 3D mode has its own side panel) */}
+        {viewMode === "2d" && selectedTable && (
           <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE2D0] pb-3">
               <div>

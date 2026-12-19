@@ -1,4 +1,5 @@
 import type { Table, Unit } from "../planner/types";
+import { VENUE_FIXTURES } from "./venueFixtures";
 
 interface FloorPlanSvgProps {
   tables: Table[];
@@ -45,12 +46,18 @@ export function FloorPlanSvg({
   const maxX = Math.max(...tables.map((t) => t.x), 42);
   const maxY = Math.max(...tables.map((t) => t.y), 14);
   const padX = 52;
-  const topStageH = 68;
-  const bottomPad = 48;
+  const topStageH = 74;
+  const bottomPad = 56;
   const scaleX = 12.5;
   const scaleY = 18.0;
   const svgWidth = Math.round(maxX * scaleX + padX * 2);
   const svgHeight = Math.round(maxY * scaleY + topStageH + bottomPad);
+
+  const toSvgX = (xm: number) => padX + xm * scaleX;
+  const toSvgY = (ym: number) => topStageH + ym * scaleY;
+
+  const mandapX = toSvgX(VENUE_FIXTURES.mandap.x);
+  const mandapY = toSvgY(VENUE_FIXTURES.mandap.y);
 
   return (
     <div className="space-y-3">
@@ -75,6 +82,9 @@ export function FloorPlanSvg({
             <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#5C162E]" />
             〰 Draughty
           </span>
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true">▲</span> Heater
+          </span>
           {(movedFromTableIds?.size || movedToTableIds?.size) ? (
             <>
               <span className="inline-flex items-center gap-1 font-semibold text-[#9A4D00]">
@@ -96,64 +106,89 @@ export function FloorPlanSvg({
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="min-w-[600px] w-full h-auto select-none"
           role="img"
-          aria-label="Wedding hall seating floor plan with 44 tables, stage, and doors"
+          aria-label="Wedding hall seating floor plan with 44 tables, mandap, heaters, and doors"
         >
-          {/* Stage */}
+          {/* Shared Mandap / Stage fixture */}
           <rect
-            x={svgWidth / 2 - 130}
-            y={12}
-            width={260}
-            height={36}
-            rx={18}
+            x={mandapX - 110}
+            y={Math.max(8, mandapY - 18)}
+            width={220}
+            height={34}
+            rx={17}
             fill="#5C162E"
           />
           <text
-            x={svgWidth / 2}
-            y={35}
+            x={mandapX}
+            y={Math.max(8, mandapY - 18) + 21}
             textAnchor="middle"
             fill="#FAF5EE"
-            fontSize={13}
+            fontSize={12}
             fontWeight="700"
             letterSpacing="2"
           >
-            MANDAP / STAGE
+            {VENUE_FIXTURES.mandap.label}
           </text>
 
-          {/* Doors near draughty perimeter corners */}
-          {[
-            { x: 24, y: 24, label: "DOOR" },
-            { x: svgWidth - 24, y: 24, label: "DOOR" },
-            { x: 24, y: svgHeight - 16, label: "DOOR" },
-            { x: svgWidth - 24, y: svgHeight - 16, label: "DOOR" },
-          ].map((door, idx) => (
-            <g key={idx}>
-              <rect
-                x={door.x - 22}
-                y={door.y - 10}
-                width={44}
-                height={20}
-                rx={4}
-                fill="#EFE2D0"
-                stroke="#8A5A44"
-                strokeWidth={1}
-              />
-              <text
-                x={door.x}
-                y={door.y + 4}
-                textAnchor="middle"
-                fill="#5C162E"
-                fontSize={9}
-                fontWeight="700"
-              >
-                {door.label}
-              </text>
-            </g>
-          ))}
+          {/* Shared Doors */}
+          {VENUE_FIXTURES.doors.map((door) => {
+            const dx = toSvgX(door.x);
+            const dy = toSvgY(door.y);
+            return (
+              <g key={door.id}>
+                <rect
+                  x={dx - 22}
+                  y={dy - 10}
+                  width={44}
+                  height={20}
+                  rx={4}
+                  fill="#EFE2D0"
+                  stroke="#8A5A44"
+                  strokeWidth={1}
+                />
+                <text
+                  x={dx}
+                  y={dy + 4}
+                  textAnchor="middle"
+                  fill="#5C162E"
+                  fontSize={9}
+                  fontWeight="700"
+                >
+                  {door.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Shared Heaters */}
+          {VENUE_FIXTURES.heaters.map((heater) => {
+            const hx = toSvgX(heater.x);
+            const hy = toSvgY(heater.y);
+            return (
+              <g key={heater.id} aria-label={heater.label}>
+                <polygon
+                  points={`${hx},${hy - 9} ${hx - 8},${hy + 6} ${hx + 8},${hy + 6}`}
+                  fill="#E07A22"
+                  stroke="#5C162E"
+                  strokeWidth={1.2}
+                />
+                <text
+                  x={hx}
+                  y={hy + 15}
+                  textAnchor="middle"
+                  fill="#8B3A00"
+                  fontSize={8}
+                  fontWeight="700"
+                >
+                  {heater.label}
+                </text>
+              </g>
+            );
+          })}
 
           {/* Tables */}
           {tables.map((table) => {
-            const cx = padX + table.x * scaleX;
-            const cy = topStageH + table.y * scaleY;
+            const cx = toSvgX(table.x);
+            const cy = toSvgY(table.y);
             const used = seatsByTable.get(table.id) ?? 0;
             const colors = getFillColors(used, table.capacity);
             const isSelected = table.id === selectedTableId;
@@ -179,7 +214,6 @@ export function FloorPlanSvg({
                 }`}
                 className="cursor-pointer focus:outline-none"
               >
-                {/* Invisible 44px+ hit target */}
                 <circle cx={cx} cy={cy} r={24} fill="transparent" />
                 {isMovedFrom && (
                   <circle
@@ -244,13 +278,7 @@ export function FloorPlanSvg({
                 {table.wheelchair_spots > 0 && (
                   <g transform={`translate(${cx + 13}, ${cy - 18})`}>
                     <circle r={7} fill="#FAF5EE" stroke="#5C162E" strokeWidth={1} />
-                    <text
-                      x={0}
-                      y={3}
-                      textAnchor="middle"
-                      fontSize={9}
-                      fill="#5C162E"
-                    >
+                    <text x={0} y={3} textAnchor="middle" fontSize={9} fill="#5C162E">
                       ♿
                     </text>
                   </g>
