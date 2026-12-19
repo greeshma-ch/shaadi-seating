@@ -56,7 +56,10 @@ DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<ve
 | PUT | /events/{id}/rules | planner |
 | POST | /events/{id}/solve -> {executionId} | planner |
 | GET | /events/{id}/plan | planner, usher |
-| POST | /events/{id}/checkin {code} | guest, idempotent |
+| GET | /events/{id}/codes | planner (`Cache-Control: no-store`; returns label, size, code) |
+| POST | /events/{id}/codes:rotate | planner (replaces all unit codes with random 8-char codes) |
+| POST | /events/{id}/arrivals:reset | planner (resets all arrived units back to expected) |
+| POST | /events/{id}/checkin {code} | guest, public, idempotent (route-wide throttle 5 burst / 2 rps, not per person) |
 | GET | /events/{id}/occupancy | usher, polled every 5 s |
 | POST | /events/{id}/walkins {size, needs} | usher |
 

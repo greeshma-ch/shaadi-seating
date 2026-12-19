@@ -17,6 +17,105 @@ function requireApiUrl(): string {
   return API_BASE_URL;
 }
 
+export interface CheckInResponse {
+  eventId: string;
+  unit: {
+    label: string;
+    size: number;
+    needs: Array<"wheelchair" | "elderly">;
+  };
+  table: {
+    label: string;
+    x: number;
+    y: number;
+    capacity: number;
+    wheelchair_spots: number;
+    side: string;
+  };
+  tables: Array<{
+    label: string;
+    x: number;
+    y: number;
+    capacity: number;
+    wheelchair_spots: number;
+    side: string;
+  }>;
+}
+
+export interface CodeSheetEntry {
+  label: string;
+  size: number;
+  code: string;
+}
+
+export async function checkInGuest(eventId: string, code: string): Promise<CheckInResponse> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/checkin`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code.trim().toUpperCase() }),
+  });
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(
+      data.error ?? "We couldn't find that code. Please check your invitation card or ask an usher."
+    );
+  }
+  return (await resp.json()) as CheckInResponse;
+}
+
+export async function fetchCodesSheet(
+  eventId: string,
+  passcode: string
+): Promise<{ eventId: string; codes: CodeSheetEntry[] }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/codes`;
+  const resp = await fetch(url, {
+    method: "GET",
+    headers: { "X-Planner-Passcode": passcode },
+    cache: "no-store",
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not load code sheet (${resp.status})`);
+  }
+  return (await resp.json()) as { eventId: string; codes: CodeSheetEntry[] };
+}
+
+export async function rotateEventCodes(
+  eventId: string,
+  passcode: string
+): Promise<{ eventId: string; rotated: number }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/codes:rotate`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not rotate codes (${resp.status})`);
+  }
+  return (await resp.json()) as { eventId: string; rotated: number };
+}
+
+export async function resetEventArrivals(
+  eventId: string,
+  passcode: string
+): Promise<{ eventId: string; reset: number; totalUnits: number }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/arrivals:reset`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not reset arrivals (${resp.status})`);
+  }
+  return (await resp.json()) as { eventId: string; reset: number; totalUnits: number };
+}
+
 export async function fetchOverview(eventId: string, passcode: string): Promise<EventOverview> {
   const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/overview`;
   const resp = await fetch(url, {

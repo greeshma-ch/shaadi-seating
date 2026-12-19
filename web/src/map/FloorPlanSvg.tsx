@@ -9,6 +9,7 @@ interface FloorPlanSvgProps {
   onSelectTable: (tableId: string) => void;
   movedFromTableIds?: Set<string>;
   movedToTableIds?: Set<string>;
+  pathPoints?: Array<{ x: number; y: number }>;
 }
 
 function getFillColors(used: number, capacity: number): { bg: string; border: string; text: string } {
@@ -30,6 +31,7 @@ export function FloorPlanSvg({
   onSelectTable,
   movedFromTableIds,
   movedToTableIds,
+  pathPoints,
 }: FloorPlanSvgProps) {
   const unitMap = new Map(units.map((u) => [u.id, u]));
   const seatsByTable = new Map<string, number>();
@@ -328,6 +330,44 @@ export function FloorPlanSvg({
               </g>
             );
           })}
+
+          {pathPoints && pathPoints.length > 1 && (
+            <g aria-label="Walking path from entrance to your table">
+              <polyline
+                fill="none"
+                stroke="#5C162E"
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={pathPoints.map((p) => `${toSvgX(p.x)},${toSvgY(p.y)}`).join(" ")}
+              />
+              <polyline
+                fill="none"
+                stroke="#D4AF37"
+                strokeWidth={2.5}
+                strokeDasharray="6 4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={pathPoints.map((p) => `${toSvgX(p.x)},${toSvgY(p.y)}`).join(" ")}
+              />
+              <circle
+                cx={toSvgX(pathPoints[0].x)}
+                cy={toSvgY(pathPoints[0].y)}
+                r={5}
+                fill="#5C162E"
+                stroke="#FFF6E8"
+                strokeWidth={1.5}
+              />
+              <circle
+                cx={toSvgX(pathPoints[pathPoints.length - 1].x)}
+                cy={toSvgY(pathPoints[pathPoints.length - 1].y)}
+                r={6}
+                fill="#D4AF37"
+                stroke="#5C162E"
+                strokeWidth={2}
+              />
+            </g>
+          )}
         </svg>
       </div>
     </div>

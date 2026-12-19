@@ -13,12 +13,14 @@ from data.generate import generate_aisle_event  # noqa: E402
 
 
 def export_sample(output_path: Path) -> None:
-    """Export generate_aisle_event(42) without guest codes for the signed-out frontend."""
+    """Export generate_aisle_event(42) without real guest codes, adding one clearly labelled DEMO2026 entry."""
     event, plan = generate_aisle_event(42)
-    sanitized_units = [
-        {k: v for k, v in u.to_dict().items() if k != "code"}
-        for u in event.units
-    ]
+    sanitized_units = []
+    for idx, u in enumerate(event.units):
+        d = {k: v for k, v in u.to_dict().items() if k != "code"}
+        if idx == 0:
+            d["demoCode"] = "DEMO2026"
+        sanitized_units.append(d)
     payload = {
         "eventId": event.id,
         "tables": [t.to_dict() for t in event.tables],

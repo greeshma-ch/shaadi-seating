@@ -495,7 +495,8 @@
         "elderly"
       ],
       "side": "shared",
-      "status": "expected"
+      "status": "expected",
+      "demoCode": "DEMO2026"
     },
     {
       "id": "U002",
@@ -1508,7 +1509,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R02",
@@ -1519,7 +1521,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R03",
@@ -1530,7 +1533,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R04",
@@ -1541,7 +1545,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R05",
@@ -1552,7 +1557,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R06",
@@ -1563,7 +1569,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R07",
@@ -1574,7 +1581,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R08",
@@ -1585,7 +1593,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R09",
@@ -1595,7 +1604,8 @@
       ],
       "hard": true,
       "table_id": "T18",
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R10",
@@ -1605,7 +1615,8 @@
       ],
       "hard": true,
       "table_id": "T03",
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R11",
@@ -1615,7 +1626,8 @@
       ],
       "hard": true,
       "table_id": "T11",
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R12",
@@ -1625,7 +1637,8 @@
       ],
       "hard": false,
       "table_id": "T31",
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R13",
@@ -1635,7 +1648,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R14",
@@ -1645,7 +1659,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R15",
@@ -1655,7 +1670,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R16",
@@ -1665,7 +1681,8 @@
       ],
       "hard": false,
       "table_id": null,
-      "max_distance_m": null
+      "max_distance_m": null,
+      "note": null
     },
     {
       "id": "R17",
@@ -1676,7 +1693,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": 6.2
+      "max_distance_m": 6.2,
+      "note": null
     },
     {
       "id": "R18",
@@ -1687,7 +1705,8 @@
       ],
       "hard": true,
       "table_id": null,
-      "max_distance_m": 7.5
+      "max_distance_m": 7.5,
+      "note": null
     },
     {
       "id": "R19",
@@ -1698,7 +1717,8 @@
       ],
       "hard": false,
       "table_id": null,
-      "max_distance_m": 6.2
+      "max_distance_m": 6.2,
+      "note": null
     },
     {
       "id": "R20",
@@ -1709,7 +1729,8 @@
       ],
       "hard": false,
       "table_id": null,
-      "max_distance_m": 4.0
+      "max_distance_m": 4.0,
+      "note": null
     }
   ],
   "plan": {
