@@ -3,11 +3,14 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { VENUE_FIXTURES } from "../map/venueFixtures.ts";
 import {
+  compareTableLabels,
   distanceToMandap,
   formatWheelchairSpots,
+  isTableDimmed,
   nearestHeater,
   rulesAffectingTable,
   seatPosition,
+  tableDisplayLabel,
 } from "./hallMath.ts";
 
 test("distanceToMandap computes Euclidean distance in metres to mandap fixture", () => {
@@ -88,5 +91,64 @@ test("central aisle runs from main entrance to mandap front and heaters are outs
       assert.equal(inside, false, `Heater ${h.id} (${h.x}, ${h.y}) is inside ${aisle.id}`);
     }
   }
+});
+
+test("side filter never dims tables on the selected side or shared tables", () => {
+  const sample = JSON.parse(
+    readFileSync(new URL("../data/sampleEvent.json", import.meta.url), "utf-8")
+  ) as { tables: Array<{ id: string; side: string }> };
+
+  for (const filter of ["bride", "groom"] as const) {
+    for (const t of sample.tables) {
+      const dimmed = isTableDimmed(t.side, filter);
+      if (t.side === filter || t.side === "shared") {
+        assert.equal(dimmed, false, `Table ${t.id} (${t.side}) should not be dimmed under ${filter}`);
+      } else {
+        assert.equal(dimmed, true, `Table ${t.id} (${t.side}) should be dimmed under ${filter}`);
+      }
+    }
+  }
+});
+
+test("sampleEvent has 44 unique ordered A1-D11 labels and fallback uses id for event-42", () => {
+  const sample = JSON.parse(
+    readFileSync(new URL("../data/sampleEvent.json", import.meta.url), "utf-8")
+  ) as { tables: Array<{ id: string; label?: string | null; x: number; y: number }> };
+
+  const labels = sample.tables.map((t) => tableDisplayLabel(t));
+  assert.equal(new Set(labels).size, 44);
+  for (const t of sample.tables) {
+    assert.ok(t.label && /^[A-D](?:[1-9]|1[01])$/.test(t.label), `Bad label on ${t.id}: ${t.label}`);
+  }
+
+  // Row order A -> D and column order 1 -> 11
+  const byY = new Map<number, typeof sample.tables>();
+  const byX = new Map<number, typeof sample.tables>();
+  for (const t of sample.tables) {
+    byY.set(t.y, [...(byY.get(t.y) ?? []), t]);
+    byX.set(t.x, [...(byX.get(t.x) ?? []), t]);
+  }
+  for (const row of byY.values()) {
+    const ordered = [...row].sort((a, b) => a.x - b.x);
+    assert.deepEqual(ordered.map((t) => t.label![0]), ["A", "B", "C", "D"]);
+  }
+  for (const col of byX.values()) {
+    const ordered = [...col].sort((a, b) => a.y - b.y);
+    assert.deepEqual(
+      ordered.map((t) => Number(t.label!.slice(1))),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    );
+  }
+
+  // Fallback for event-42 (no label field) keeps internal IDs
+  assert.equal(tableDisplayLabel({ id: "T01" }), "T01");
+  assert.equal(tableDisplayLabel({ id: "T42", label: null }), "T42");
+
+  // Natural sort order puts A2 before A10
+  const sorted = [...sample.tables].sort(compareTableLabels).map((t) => t.label);
+  assert.equal(sorted[0], "A1");
+  assert.equal(sorted[1], "A2");
+  assert.equal(sorted[10], "A11");
+  assert.equal(sorted[43], "D11");
 });
 

@@ -9,7 +9,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B4"
     },
     {
       "id": "T02",
@@ -19,7 +20,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B3"
     },
     {
       "id": "T03",
@@ -29,7 +31,8 @@
       "wheelchair_spots": 1,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B6"
     },
     {
       "id": "T04",
@@ -39,7 +42,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B2"
     },
     {
       "id": "T05",
@@ -49,7 +53,8 @@
       "wheelchair_spots": 1,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B5"
     },
     {
       "id": "T06",
@@ -59,7 +64,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "shared"
+      "side": "shared",
+      "label": "B1"
     },
     {
       "id": "T07",
@@ -69,7 +75,8 @@
       "wheelchair_spots": 1,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C5"
     },
     {
       "id": "T08",
@@ -79,7 +86,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C3"
     },
     {
       "id": "T09",
@@ -89,7 +97,8 @@
       "wheelchair_spots": 1,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C4"
     },
     {
       "id": "T10",
@@ -99,7 +108,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C2"
     },
     {
       "id": "T11",
@@ -109,7 +119,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C1"
     },
     {
       "id": "T12",
@@ -119,7 +130,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": true,
-      "side": "bride"
+      "side": "bride",
+      "label": "A11"
     },
     {
       "id": "T13",
@@ -129,7 +141,8 @@
       "wheelchair_spots": 2,
       "warmth": 0,
       "draught": true,
-      "side": "bride"
+      "side": "bride",
+      "label": "B11"
     },
     {
       "id": "T14",
@@ -139,7 +152,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": true,
-      "side": "bride"
+      "side": "bride",
+      "label": "A10"
     },
     {
       "id": "T15",
@@ -149,7 +163,8 @@
       "wheelchair_spots": 2,
       "warmth": 0,
       "draught": true,
-      "side": "bride"
+      "side": "bride",
+      "label": "B10"
     },
     {
       "id": "T16",
@@ -159,7 +174,8 @@
       "wheelchair_spots": 0,
       "warmth": 2,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A9"
     },
     {
       "id": "T17",
@@ -169,7 +185,8 @@
       "wheelchair_spots": 2,
       "warmth": 2,
       "draught": false,
-      "side": "shared"
+      "side": "shared",
+      "label": "B9"
     },
     {
       "id": "T18",
@@ -179,7 +196,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": true,
-      "side": "groom"
+      "side": "groom",
+      "label": "D11"
     },
     {
       "id": "T19",
@@ -189,7 +207,8 @@
       "wheelchair_spots": 2,
       "warmth": 0,
       "draught": true,
-      "side": "groom"
+      "side": "groom",
+      "label": "C11"
     },
     {
       "id": "T20",
@@ -199,7 +218,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D10"
     },
     {
       "id": "T21",
@@ -209,7 +229,8 @@
       "wheelchair_spots": 2,
       "warmth": 0,
       "draught": true,
-      "side": "groom"
+      "side": "groom",
+      "label": "C10"
     },
     {
       "id": "T22",
@@ -219,7 +240,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D9"
     },
     {
       "id": "T23",
@@ -229,7 +251,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A8"
     },
     {
       "id": "T24",
@@ -239,7 +262,8 @@
       "wheelchair_spots": 2,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B8"
     },
     {
       "id": "T25",
@@ -249,7 +273,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A7"
     },
     {
       "id": "T26",
@@ -259,7 +284,8 @@
       "wheelchair_spots": 2,
       "warmth": 2,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "B7"
     },
     {
       "id": "T27",
@@ -269,7 +295,8 @@
       "wheelchair_spots": 0,
       "warmth": 2,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A6"
     },
     {
       "id": "T28",
@@ -279,7 +306,8 @@
       "wheelchair_spots": 2,
       "warmth": 2,
       "draught": false,
-      "side": "shared"
+      "side": "shared",
+      "label": "C9"
     },
     {
       "id": "T29",
@@ -289,7 +317,8 @@
       "wheelchair_spots": 0,
       "warmth": 2,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D8"
     },
     {
       "id": "T30",
@@ -299,7 +328,8 @@
       "wheelchair_spots": 2,
       "warmth": 2,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C8"
     },
     {
       "id": "T31",
@@ -309,7 +339,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D7"
     },
     {
       "id": "T32",
@@ -319,7 +350,8 @@
       "wheelchair_spots": 2,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C7"
     },
     {
       "id": "T33",
@@ -329,7 +361,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D6"
     },
     {
       "id": "T34",
@@ -339,7 +372,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A5"
     },
     {
       "id": "T35",
@@ -349,7 +383,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A4"
     },
     {
       "id": "T36",
@@ -359,7 +394,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A3"
     },
     {
       "id": "T37",
@@ -369,7 +405,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A2"
     },
     {
       "id": "T38",
@@ -379,7 +416,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "bride"
+      "side": "bride",
+      "label": "A1"
     },
     {
       "id": "T39",
@@ -389,7 +427,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "shared"
+      "side": "shared",
+      "label": "D5"
     },
     {
       "id": "T40",
@@ -399,7 +438,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D4"
     },
     {
       "id": "T41",
@@ -409,7 +449,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D3"
     },
     {
       "id": "T42",
@@ -419,7 +460,8 @@
       "wheelchair_spots": 0,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D2"
     },
     {
       "id": "T43",
@@ -429,7 +471,8 @@
       "wheelchair_spots": 0,
       "warmth": 0,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "D1"
     },
     {
       "id": "T44",
@@ -439,7 +482,8 @@
       "wheelchair_spots": 2,
       "warmth": 1,
       "draught": false,
-      "side": "groom"
+      "side": "groom",
+      "label": "C6"
     }
   ],
   "units": [

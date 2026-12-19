@@ -1,5 +1,6 @@
 export interface Table {
   id: string;
+  label?: string | null;
   x: number;
   y: number;
   capacity: number;

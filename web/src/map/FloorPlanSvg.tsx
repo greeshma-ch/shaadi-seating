@@ -220,6 +220,7 @@ export function FloorPlanSvg({
             const isSelected = table.id === selectedTableId;
             const isMovedFrom = movedFromTableIds?.has(table.id) ?? false;
             const isMovedTo = movedToTableIds?.has(table.id) ?? false;
+            const displayLabel = table.label ?? table.id;
 
             return (
               <g
@@ -233,7 +234,7 @@ export function FloorPlanSvg({
                 }}
                 role="button"
                 tabIndex={0}
-                aria-label={`Table ${table.id}, ${used} of ${table.capacity} seats${
+                aria-label={`Table ${displayLabel}, ${used} of ${table.capacity} seats${
                   table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
                 }${table.draught ? ", draughty" : ""}${isMovedFrom ? ", moved from" : ""}${
                   isMovedTo ? ", moved to" : ""
@@ -289,7 +290,7 @@ export function FloorPlanSvg({
                   fontSize={10}
                   fontWeight="700"
                 >
-                  {table.id}
+                  {displayLabel}
                 </text>
                 <text
                   x={cx}

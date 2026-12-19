@@ -330,8 +330,15 @@ def _make_aisle_tables(base_tables: list[Table]) -> list[Table]:
         return min(math.hypot(t.x - dx, t.y - dy) for dx, dy in doors)
 
     nearest_ids = {t.id for t in sorted(remapped, key=door_dist)[:draught_count]}
+    col_letters = {3.0: "A", 7.0: "B", 14.0: "C", 18.0: "D"}
+    row_numbers = {y: idx + 1 for idx, y in enumerate(rows_y)}
     final_tables = [
-        replace(t, draught=(t.id in nearest_ids), warmth=(0 if t.id in nearest_ids else t.warmth))
+        replace(
+            t,
+            draught=(t.id in nearest_ids),
+            warmth=(0 if t.id in nearest_ids else t.warmth),
+            label=f"{col_letters[t.x]}{row_numbers[t.y]}",
+        )
         for t in remapped
     ]
     return sorted(final_tables, key=lambda t: t.id)

@@ -258,6 +258,8 @@ export function PlannerPage() {
 
   const assignments = overview.plan?.assignments ?? [];
   const unitMap = new Map(overview.units.map((u) => [u.id, u]));
+  const tableLabelMap = new Map(overview.tables.map((t) => [t.id, t.label ?? t.id]));
+  const tblLabel = (tid: string) => tableLabelMap.get(tid) ?? tid;
   const selectedTable = overview.tables.find((t) => t.id === selectedTableId) ?? null;
   const selectedUnits = selectedTable
     ? assignments
@@ -472,7 +474,7 @@ export function PlannerPage() {
                   <p className="text-xs text-[#5C162E]">
                     Added:{" "}
                     {addedUnits
-                      .map((a) => `${a.label} (${a.size} guests) → Table ${a.toTable}`)
+                      .map((a) => `${a.label} (${a.size} guests) → Table ${tblLabel(a.toTable)}`)
                       .join(", ")}
                   </p>
                 )}
@@ -485,7 +487,8 @@ export function PlannerPage() {
                     <ul className="mt-1.5 space-y-1 text-xs text-[#2E131B]">
                       {movedDetails.map((m) => (
                         <li key={m.unitId}>
-                          {m.label} ({m.size} guests): Table {m.fromTable} → Table {m.toTable}
+                          {m.label} ({m.size} guests): Table {tblLabel(m.fromTable)} → Table{" "}
+                          {tblLabel(m.toTable)}
                         </li>
                       ))}
                     </ul>
@@ -593,7 +596,12 @@ export function PlannerPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE2D0] pb-3">
               <div>
                 <h2 className="font-serif text-lg font-bold text-[#5C162E]">
-                  Table {selectedTable.id}
+                  Table {selectedTable.label ?? selectedTable.id}
+                  {selectedTable.label && selectedTable.label !== selectedTable.id && (
+                    <span className="ml-1.5 text-xs font-normal text-[#8A5A44]">
+                      ({selectedTable.id})
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-[#6E4942]">
                   {selectedSeatsUsed} / {selectedTable.capacity} seats ·{" "}

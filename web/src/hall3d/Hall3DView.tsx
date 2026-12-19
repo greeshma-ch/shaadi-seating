@@ -1,16 +1,27 @@
-import { Html, OrbitControls } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import * as THREE from "three";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 import { VENUE_FIXTURES } from "../map/venueFixtures";
 import type { AddedUnit, MoveDetail, Rule, Table, Unit } from "../planner/types";
 import {
+  compareTableLabels,
   distanceToMandap,
   formatWheelchairSpots,
+  isTableDimmed,
   nearestHeater,
   rulesAffectingTable,
   seatPosition,
+  tableDisplayLabel,
 } from "./hallMath";
 
 export interface Hall3DViewProps {
@@ -56,9 +67,130 @@ class CanvasErrorBoundary extends Component<
 function tableFillColor(used: number, capacity: number, dimmed: boolean): string {
   if (dimmed) return "#6E555E";
   const ratio = used / Math.max(1, capacity);
-  if (ratio >= 0.95) return "#B8533C"; // terracotta (full)
-  if (ratio >= 0.6) return "#E8A8B4";  // blush (filling)
-  return "#F3E1C0";                    // champagne (available)
+  if (ratio >= 0.95) return "#B8533C";
+  if (ratio >= 0.6) return "#E8A8B4";
+  return "#F3E1C0";
+}
+
+/** Create a sharp DPR-scaled (capped at 3x) WebGL sprite texture with mipmaps & anisotropy. */
+function createLabelTexture(
+  text: string,
+  bgColor: string,
+  textColor: string,
+  borderColor: string,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const dpr = typeof window !== "undefined" ? Math.min(3, Math.max(1, window.devicePixelRatio || 1)) : 2;
+  const baseW = 320;
+  const baseH = 80;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(baseW * dpr);
+  canvas.height = Math.round(baseH * dpr);
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = bgColor;
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(6, 8, baseW - 12, baseH - 16, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = "700 28px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = textColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, baseW / 2, baseH / 2 + 1, baseW - 28);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Create a soft, feathered cool-air wisp texture shared across all draughty tables. */
+function createDraughtTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 112;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createLinearGradient(12, 0, w - 12, 0);
+    grad.addColorStop(0, "rgba(168, 213, 242, 0)");
+    grad.addColorStop(0.25, "rgba(195, 228, 255, 0.65)");
+    grad.addColorStop(0.7, "rgba(158, 197, 232, 0.55)");
+    grad.addColorStop(1, "rgba(158, 197, 232, 0)");
+
+    ctx.strokeStyle = grad;
+    ctx.lineCap = "round";
+    ctx.shadowColor = "rgba(158, 197, 232, 0.55)";
+    ctx.shadowBlur = 10;
+
+    // Three gentle undulating air streams
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(18, 32);
+    ctx.bezierCurveTo(80, 14, 150, 48, 234, 26);
+    ctx.stroke();
+
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(12, 58);
+    ctx.bezierCurveTo(88, 76, 168, 38, 242, 58);
+    ctx.stroke();
+
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(28, 84);
+    ctx.bezierCurveTo(96, 68, 162, 96, 226, 78);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function LabelSprite({
+  text,
+  position,
+  bgColor = "rgba(26, 10, 18, 0.94)",
+  textColor = "#FFF6E8",
+  borderColor = "#D4AF37",
+  scale = [2.8, 0.7, 1],
+}: {
+  text: string;
+  position: [number, number, number];
+  bgColor?: string;
+  textColor?: string;
+  borderColor?: string;
+  scale?: [number, number, number];
+}) {
+  const { gl } = useThree();
+  const maxAniso = gl.capabilities.getMaxAnisotropy();
+  const texture = useMemo(
+    () => createLabelTexture(text, bgColor, textColor, borderColor, maxAniso),
+    [text, bgColor, textColor, borderColor, maxAniso]
+  );
+
+  useEffect(() => {
+    return () => {
+      texture.dispose();
+    };
+  }, [texture]);
+
+  return (
+    <sprite position={position} scale={scale} renderOrder={10}>
+      <spriteMaterial map={texture} transparent depthWrite={false} depthTest={false} />
+    </sprite>
+  );
 }
 
 function InstancedChairs({ tables, sideFilter }: { tables: Table[]; sideFilter: string }) {
@@ -75,7 +207,7 @@ function InstancedChairs({ tables, sideFilter }: { tables: Table[]; sideFilter: 
     const color = new THREE.Color();
     let idx = 0;
     for (const t of tables) {
-      const dimmed = sideFilter !== "all" && t.side !== sideFilter;
+      const dimmed = isTableDimmed(t.side, sideFilter as "all" | "bride" | "groom");
       color.set(dimmed ? "#59444B" : "#C9A882");
       for (let s = 0; s < t.capacity; s++) {
         const pos = seatPosition(t, s);
@@ -110,35 +242,29 @@ function MandapMesh() {
 
   return (
     <group position={[x, 0, y]}>
-      {/* Warm point lights making the mandap the brightest focal point */}
       <pointLight position={[0, 3.0, 0]} color="#FFE3B3" intensity={18} distance={26} />
       <pointLight position={[-4.5, 2.5, 1.2]} color="#FFD194" intensity={8} distance={14} />
       <pointLight position={[4.5, 2.5, 1.2]} color="#FFD194" intensity={8} distance={14} />
 
-      {/* Ivory & champagne raised platform */}
       <mesh position={[0, 0.25, 0]}>
         <boxGeometry args={[width, 0.5, depth]} />
         <meshStandardMaterial color="#FFF6E8" emissive="#F4E4C8" emissiveIntensity={0.35} />
       </mesh>
 
-      {/* Gold-trimmed pillars with marigold & leafy greenery garlands */}
       {pillarOffsets.map(([px, pz], i) => (
         <group key={i} position={[px, 2.1, pz]}>
           <mesh>
             <cylinderGeometry args={[0.2, 0.24, 3.2, 10]} />
             <meshStandardMaterial color="#F4E4C8" emissive="#D4AF37" emissiveIntensity={0.2} />
           </mesh>
-          {/* Gold capital trim */}
           <mesh position={[0, 1.5, 0]}>
             <cylinderGeometry args={[0.28, 0.22, 0.2, 10]} />
             <meshStandardMaterial color="#D4AF37" emissive="#D4AF37" emissiveIntensity={0.35} />
           </mesh>
-          {/* Marigold garland */}
           <mesh position={[0, 1.05, 0]} rotation={[Math.PI / 2, 0, 0]}>
             <torusGeometry args={[0.32, 0.08, 6, 12]} />
             <meshStandardMaterial color="#F29F24" emissive="#F29F24" emissiveIntensity={0.25} />
           </mesh>
-          {/* Leafy greenery garland */}
           <mesh position={[0, 0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
             <torusGeometry args={[0.3, 0.07, 6, 12]} />
             <meshStandardMaterial color="#4A7C44" />
@@ -146,13 +272,11 @@ function MandapMesh() {
         </group>
       ))}
 
-      {/* Ivory canopy */}
       <mesh position={[0, 3.8, 0]}>
         <boxGeometry args={[width + 0.4, 0.22, depth + 0.4]} />
         <meshStandardMaterial color="#FFF6E8" emissive="#FFE3B3" emissiveIntensity={0.3} />
       </mesh>
 
-      {/* Front marigold & leaf swags */}
       <mesh position={[0, 3.52, depth / 2]}>
         <torusGeometry args={[1.5, 0.1, 6, 16, Math.PI]} />
         <meshStandardMaterial color="#F29F24" emissive="#F29F24" emissiveIntensity={0.25} />
@@ -166,11 +290,14 @@ function MandapMesh() {
         <meshStandardMaterial color="#4A7C44" />
       </mesh>
 
-      <Html position={[0, 4.5, 0]} center distanceFactor={28}>
-        <div className="whitespace-nowrap rounded-full border border-[#D4AF37] bg-[#FFF6E8]/95 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#4A1C2C] shadow">
-          MANDAP
-        </div>
-      </Html>
+      <LabelSprite
+        text="MANDAP"
+        position={[0, 4.7, 0]}
+        bgColor="rgba(255, 246, 232, 0.96)"
+        textColor="#4A1C2C"
+        borderColor="#D4AF37"
+        scale={[4.0, 1.0, 1]}
+      />
     </group>
   );
 }
@@ -178,21 +305,25 @@ function MandapMesh() {
 function CameraRig({
   seatMode,
   bridesWalk,
+  autoOrbit,
+  onUserInteract,
   onWalkEnd,
   selectedTable,
   seatIndex,
   prefersReducedMotion,
-  onPerfSample,
+  hudPerfRef,
 }: {
   seatMode: boolean;
   bridesWalk: boolean;
+  autoOrbit: boolean;
+  onUserInteract: () => void;
   onWalkEnd: () => void;
   selectedTable: Table | null;
   seatIndex: number;
   prefersReducedMotion: boolean;
-  onPerfSample: (fps: number, triangles: number) => void;
+  hudPerfRef: React.RefObject<HTMLSpanElement | null>;
 }) {
-  const { camera, gl } = useThree();
+  const { camera, gl, invalidate } = useThree();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
   const mandapX = VENUE_FIXTURES.mandap.x;
@@ -203,6 +334,7 @@ function CameraRig({
   const walkElapsed = useRef(0);
   const frames = useRef(0);
   const lastSample = useRef(performance.now());
+  const selectedId = selectedTable?.id ?? null;
 
   useEffect(() => {
     if (bridesWalk) {
@@ -214,7 +346,10 @@ function CameraRig({
           controlsRef.current.target.set(mandapX, 2.0, mandapZ);
           controlsRef.current.update();
         }
+        invalidate();
         onWalkEnd();
+      } else {
+        invalidate();
       }
       return;
     }
@@ -225,20 +360,25 @@ function CameraRig({
       const len = Math.max(0.1, Math.hypot(dx, dz));
       desiredPos.current.set(seat.x, seat.y, seat.z);
       desiredTarget.current.set(seat.x + (dx / len) * 2.0, 1.15, seat.z + (dz / len) * 2.0);
-    } else {
-      // Opening view: looking down the central aisle from the entrance toward the mandap
+      transitioning.current = true;
+      invalidate();
+    } else if (!seatMode) {
       desiredPos.current.set(mandapX, 8.5, 53);
       desiredTarget.current.set(mandapX, 1.5, 6);
+      transitioning.current = true;
+      invalidate();
     }
-    transitioning.current = true;
-  }, [seatMode, bridesWalk, selectedTable, seatIndex, prefersReducedMotion, mandapX, mandapZ, camera, onWalkEnd]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seatMode, bridesWalk, selectedId, seatIndex, prefersReducedMotion]);
 
   useFrame((_, delta) => {
     frames.current += 1;
     const now = performance.now();
-    if (now - lastSample.current >= 600) {
+    if (now - lastSample.current >= 500) {
       const fps = Math.round((frames.current * 1000) / (now - lastSample.current));
-      onPerfSample(fps, gl.info.render.triangles);
+      if (hudPerfRef.current) {
+        hudPerfRef.current.textContent = `${gl.info.render.triangles.toLocaleString()} tris · ${fps} fps`;
+      }
       frames.current = 0;
       lastSample.current = now;
     }
@@ -247,17 +387,19 @@ function CameraRig({
     if (!ctrl) return;
 
     if (bridesWalk && !prefersReducedMotion) {
-      const WALK_DURATION = 11.0; // smooth 10-12 s glide
+      const WALK_DURATION = 11.0;
       walkElapsed.current += delta;
       const u = Math.min(1, walkElapsed.current / WALK_DURATION);
-      const eased = u * u * (3 - 2 * u); // smoothstep ease in/out
+      const eased = u * u * (3 - 2 * u);
       const z = 45.5 + (0.8 - 45.5) * eased;
       camera.position.set(mandapX, 1.65, z);
       ctrl.target.set(mandapX, 2.0, mandapZ);
+      ctrl.update();
       if (u >= 1) {
         onWalkEnd();
+      } else {
+        invalidate();
       }
-      ctrl.update();
       return;
     }
 
@@ -269,8 +411,11 @@ function CameraRig({
         camera.position.copy(desiredPos.current);
         ctrl.target.copy(desiredTarget.current);
         transitioning.current = false;
+      } else {
+        invalidate();
       }
     }
+
     camera.position.y = Math.max(0.6, Math.min(34, camera.position.y));
     ctrl.update();
   });
@@ -280,11 +425,16 @@ function CameraRig({
       ref={controlsRef}
       enableDamping={!prefersReducedMotion}
       dampingFactor={0.08}
-      autoRotate={!seatMode && !bridesWalk && !prefersReducedMotion}
+      autoRotate={autoOrbit && !seatMode && !bridesWalk && !prefersReducedMotion}
       autoRotateSpeed={0.35}
       maxPolarAngle={seatMode ? Math.PI * 0.82 : Math.PI / 2 - 0.04}
       minDistance={seatMode ? 0.5 : 8}
       maxDistance={seatMode ? 4 : 58}
+      onStart={() => {
+        transitioning.current = false;
+        onUserInteract();
+      }}
+      onChange={() => invalidate()}
     />
   );
 }
@@ -301,17 +451,29 @@ export default function Hall3DView({
 }: Hall3DViewProps) {
   const [seatMode, setSeatMode] = useState(false);
   const [bridesWalk, setBridesWalk] = useState(false);
+  const [autoOrbit, setAutoOrbit] = useState(true);
   const [seatIndex, setSeatIndex] = useState(0);
   const [sideFilter, setSideFilter] = useState<"all" | "bride" | "groom">("all");
-  const [perf, setPerf] = useState<{ fps: number; triangles: number }>({ fps: 0, triangles: 0 });
+  const hudPerfRef = useRef<HTMLSpanElement>(null);
   const webglOk = useMemo(() => isWebGLAvailable(), []);
+  const draughtTexture = useMemo(() => createDraughtTexture(), []);
+
+  useEffect(() => {
+    return () => {
+      draughtTexture.dispose();
+    };
+  }, [draughtTexture]);
 
   const prefersReducedMotion = useMemo(() => {
     if (typeof window === "undefined" || !window.matchMedia) return false;
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }, []);
 
+  const handleWalkEnd = useCallback(() => setBridesWalk(false), []);
+  const handleUserInteract = useCallback(() => setAutoOrbit(false), []);
+
   const unitMap = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
+  const sortedTables = useMemo(() => [...tables].sort(compareTableLabels), [tables]);
   const seatsByTable = useMemo(() => {
     const m = new Map<string, number>();
     for (const [uid, tid] of assignments) {
@@ -384,14 +546,18 @@ export default function Hall3DView({
 
   function handleSelectTableAndFly(tableId: string) {
     setBridesWalk(false);
+    setAutoOrbit(false);
     onSelectTable(tableId);
     setSeatIndex(0);
     setSeatMode(true);
   }
 
+  // Keep continuous loop only during initial auto-orbit or Bride's walk; otherwise demand-driven (80-120 fps on drag).
+  const activeAnimation =
+    (autoOrbit && !seatMode && !prefersReducedMotion) || (bridesWalk && !prefersReducedMotion);
+
   return (
     <div className="space-y-4">
-      {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {(["all", "bride", "groom"] as const).map((side) => (
@@ -415,6 +581,7 @@ export default function Hall3DView({
             type="button"
             onClick={() => {
               setSeatMode(false);
+              setAutoOrbit(false);
               setBridesWalk(true);
             }}
             disabled={bridesWalk}
@@ -428,6 +595,7 @@ export default function Hall3DView({
               onClick={() => {
                 setBridesWalk(false);
                 setSeatMode(false);
+                setAutoOrbit(true);
               }}
               className="min-h-[44px] rounded-lg bg-[#D4AF37] px-4 text-xs font-semibold text-[#24101C]"
             >
@@ -437,26 +605,24 @@ export default function Hall3DView({
         </div>
       </div>
 
-      {/* Main 3D Canvas + Side Panel */}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="relative h-[340px] w-full overflow-hidden rounded-2xl border border-[#E2D0BA] bg-[#24101C] sm:h-[420px] lg:col-span-2">
           <CanvasErrorBoundary fallback={fallbackView}>
             <Canvas
               dpr={[1, 1.5]}
               shadows={false}
+              frameloop={activeAnimation ? "always" : "demand"}
               camera={{ position: [VENUE_FIXTURES.mandap.x, 8.5, 53], fov: 50, near: 0.2, far: 120 }}
             >
               <color attach="background" args={["#24101C"]} />
               <ambientLight intensity={0.45} color="#FFD9C0" />
               <directionalLight position={[10, 24, 22]} intensity={0.55} color="#FFE7CC" />
 
-              {/* Warm dusk hall floor (4x11 portrait hall) */}
               <mesh position={[10.5, 0, 22]} rotation={[-Math.PI / 2, 0, 0]}>
                 <planeGeometry args={[28, 58]} />
                 <meshStandardMaterial color="#3B232D" />
               </mesh>
 
-              {/* Lighter aisle runners from shared venueFixtures */}
               {VENUE_FIXTURES.aisles.map((a) => (
                 <mesh
                   key={a.id}
@@ -470,34 +636,29 @@ export default function Hall3DView({
 
               <MandapMesh />
 
-              {/* Floating Bride / Groom side labels */}
-              <Html position={[5.0, 2.4, 21.0]} center distanceFactor={32}>
-                <div className="whitespace-nowrap rounded-full bg-[#4A1C2C]/90 px-2 py-0.5 text-[10px] font-semibold text-[#F3E1C0]">
-                  Bride side
-                </div>
-              </Html>
-              <Html position={[16.0, 2.4, 21.0]} center distanceFactor={32}>
-                <div className="whitespace-nowrap rounded-full bg-[#4A1C2C]/90 px-2 py-0.5 text-[10px] font-semibold text-[#F3E1C0]">
-                  Groom side
-                </div>
-              </Html>
+              <LabelSprite
+                text="Bride side"
+                position={[5.0, 2.6, 21.0]}
+                bgColor="rgba(58, 18, 34, 0.95)"
+                scale={[3.4, 0.85, 1]}
+              />
+              <LabelSprite
+                text="Groom side"
+                position={[16.0, 2.6, 21.0]}
+                bgColor="rgba(58, 18, 34, 0.95)"
+                scale={[3.4, 0.85, 1]}
+              />
 
-              {/* Doors */}
               {VENUE_FIXTURES.doors.map((d) => (
                 <group key={d.id} position={[d.x, 1.2, d.y]}>
                   <mesh>
                     <boxGeometry args={[1.6, 2.4, 0.35]} />
                     <meshStandardMaterial color="#5C162E" />
                   </mesh>
-                  <Html position={[0, 1.7, 0]} center distanceFactor={28}>
-                    <div className="whitespace-nowrap rounded bg-[#24101C]/90 px-1.5 py-0.5 text-[9px] font-semibold text-[#F3E1C0]">
-                      Door
-                    </div>
-                  </Html>
+                  <LabelSprite text="Door" position={[0, 1.85, 0]} scale={[2.4, 0.6, 1]} />
                 </group>
               ))}
 
-              {/* Heaters as glowing warm cones */}
               {VENUE_FIXTURES.heaters.map((h) => (
                 <group key={h.id} position={[h.x, 0.9, h.y]}>
                   <pointLight position={[0, 0.8, 0]} color="#FF9E44" intensity={4} distance={10} />
@@ -508,17 +669,21 @@ export default function Hall3DView({
                 </group>
               ))}
 
-              {/* Instanced chairs */}
               <InstancedChairs tables={tables} sideFilter={sideFilter} />
 
-              {/* Tables + seat counts + gold selection lift + moved/added highlights */}
               {tables.map((t) => {
                 const used = seatsByTable.get(t.id) ?? 0;
-                const dimmed = sideFilter !== "all" && t.side !== sideFilter;
+                const dimmed = isTableDimmed(t.side, sideFilter);
                 const color = tableFillColor(used, t.capacity, dimmed);
                 const isSelected = t.id === selectedTable?.id;
                 const badge = highlightBadges.get(t.id);
                 const liftY = isSelected ? 0.14 : 0;
+                const sharedTag = t.side === "shared" ? " · Shared" : "";
+                const labelText = `${tableDisplayLabel(t)} ${used}/${t.capacity}${sharedTag}${
+                  t.wheelchair_spots > 0 ? " ♿" : ""
+                }${t.draught ? " 〰" : ""}`;
+                // Stagger height between inner and outer columns so adjacent labels don't overlap or clip tables/chairs
+                const labelY = isSelected ? 2.0 : t.x === 7.0 || t.x === 14.0 ? 1.75 : 1.4;
 
                 return (
                   <group key={t.id} position={[t.x, liftY, t.y]}>
@@ -540,23 +705,16 @@ export default function Hall3DView({
                       </mesh>
                     )}
 
-                    {/* Seats used / capacity label on selected or highlighted tables, or compact count */}
-                    {(isSelected || !seatMode) && (
-                      <Html position={[0, 1.05, 0]} center distanceFactor={24}>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectTableAndFly(t.id)}
-                          className={`whitespace-nowrap rounded px-1 py-0.5 text-[8px] font-bold leading-none shadow ${
-                            isSelected
-                              ? "bg-[#D4AF37] text-[#24101C]"
-                              : "bg-[#24101C]/80 text-[#F3E1C0]"
-                          }`}
-                        >
-                          {t.id} {used}/{t.capacity}
-                          {t.wheelchair_spots > 0 ? " ♿" : ""}
-                          {t.draught ? " 〰" : ""}
-                        </button>
-                      </Html>
+                    {/* High-contrast DPR-scaled WebGL sprite label */}
+                    {!seatMode && !dimmed && (
+                      <LabelSprite
+                        text={labelText}
+                        position={[0, labelY, 0]}
+                        bgColor={isSelected ? "#D4AF37" : "rgba(26, 10, 18, 0.94)"}
+                        textColor={isSelected ? "#24101C" : "#FFF6E8"}
+                        borderColor={isSelected ? "#FFF6E8" : "#D4AF37"}
+                        scale={isSelected ? [3.1, 0.78, 1] : [2.7, 0.68, 1]}
+                      />
                     )}
 
                     {badge && (
@@ -573,19 +731,25 @@ export default function Hall3DView({
                             }
                           />
                         </mesh>
-                        <Html position={[0, 1.85, 0]} center distanceFactor={18}>
-                          <div className="whitespace-nowrap rounded bg-[#24101C]/95 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFF6E8] shadow">
-                            {badge.labels.join(" · ")}
-                          </div>
-                        </Html>
+                        <LabelSprite
+                          text={badge.labels.join(" · ")}
+                          position={[0, 1.85, 0]}
+                          bgColor="rgba(36, 16, 28, 0.95)"
+                          textColor="#FFF6E8"
+                          scale={[3.4, 0.75, 1]}
+                        />
                       </group>
                     )}
 
-                    {t.draught && (
-                      <mesh position={[0, 1.15, 0]}>
-                        <boxGeometry args={[1.3, 0.06, 0.08]} />
-                        <meshBasicMaterial color="#9EC5E8" transparent opacity={0.55} />
-                      </mesh>
+                    {t.draught && (!seatMode || isSelected) && (
+                      <sprite position={[0, 1.35, 0]} scale={[1.8, 0.78, 1]} renderOrder={5}>
+                        <spriteMaterial
+                          map={draughtTexture}
+                          transparent
+                          depthWrite={false}
+                          opacity={0.78}
+                        />
+                      </sprite>
                     )}
                   </group>
                 );
@@ -594,25 +758,25 @@ export default function Hall3DView({
               <CameraRig
                 seatMode={seatMode}
                 bridesWalk={bridesWalk}
-                onWalkEnd={() => setBridesWalk(false)}
+                autoOrbit={autoOrbit}
+                onUserInteract={handleUserInteract}
+                onWalkEnd={handleWalkEnd}
                 selectedTable={selectedTable}
                 seatIndex={seatIndex}
                 prefersReducedMotion={prefersReducedMotion}
-                onPerfSample={(fps, triangles) => setPerf({ fps, triangles })}
+                hudPerfRef={hudPerfRef}
               />
             </Canvas>
           </CanvasErrorBoundary>
 
-          {/* Subtle HUD */}
           <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[#24101C]/85 px-2 py-1 text-[10px] text-[#F3E1C0]">
             {seatMode ? `Seat ${seatIndex + 1} · Drag to look 360°` : "Tap any table to sit"} ·{" "}
-            {perf.triangles.toLocaleString()} tris · {perf.fps} fps
+            <span ref={hudPerfRef}>10,206 tris · -- fps</span>
           </div>
         </div>
 
         {/* Accessible Side Panel + Chair Picker + As Seen From Here */}
         <aside className="space-y-3 rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
-          {/* Text-only table selector (accessible without canvas) */}
           <label className="flex flex-col gap-1 text-xs font-semibold text-[#5C162E]">
             Jump to table (accessible list)
             <select
@@ -620,9 +784,10 @@ export default function Hall3DView({
               onChange={(e) => handleSelectTableAndFly(e.target.value)}
               className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
             >
-              {tables.map((t) => (
+              {sortedTables.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.id} ({seatsByTable.get(t.id) ?? 0}/{t.capacity} seats
+                  {tableDisplayLabel(t)} ({seatsByTable.get(t.id) ?? 0}/{t.capacity} seats
+                  {t.side === "shared" ? ", Shared" : ""}
                   {t.wheelchair_spots > 0 ? ", ♿" : ""}
                   {t.draught ? ", draughty" : ""})
                 </option>
@@ -634,10 +799,16 @@ export default function Hall3DView({
             <>
               <div className="border-t border-[#EFE2D0] pt-3">
                 <h3 className="font-serif text-base font-bold text-[#5C162E]">
-                  Table {selectedTable.id}
+                  Table {tableDisplayLabel(selectedTable)}
+                  {selectedTable.label && selectedTable.label !== selectedTable.id && (
+                    <span className="ml-1.5 text-xs font-normal text-[#8A5A44]">
+                      ({selectedTable.id})
+                    </span>
+                  )}
                 </h3>
                 <p className="text-xs text-[#6E4942]">
-                  {selectedSeatsUsed} / {selectedTable.capacity} seats · {selectedTable.side} side ·
+                  {selectedSeatsUsed} / {selectedTable.capacity} seats ·{" "}
+                  {selectedTable.side === "shared" ? "Shared (both sides)" : `${selectedTable.side} side`} ·
                   warmth {selectedTable.warmth}/2 · {formatWheelchairSpots(selectedTable)}
                 </p>
               </div>
@@ -664,7 +835,6 @@ export default function Hall3DView({
                 </div>
               )}
 
-              {/* As seen from here (venue fixtures) */}
               <div className="rounded-xl border border-[#EFE2D0] bg-[#FAF5EE] p-3 text-xs space-y-1">
                 <p className="font-semibold text-[#5C162E]">As seen from here</p>
                 <p>Mandap (venue fixture): {mandapDist} m</p>
@@ -677,7 +847,6 @@ export default function Hall3DView({
                 <p>{formatWheelchairSpots(selectedTable)}</p>
               </div>
 
-              {/* Families (names & sizes only, no guest codes) */}
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-[#5C162E]">Seated families</p>
                 {selectedUnits.length === 0 ? (

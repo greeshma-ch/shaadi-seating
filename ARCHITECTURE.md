@@ -21,7 +21,7 @@ flowchart LR
     data/{generate.py,samples/}
 
 ## Data
-- Table: id, x, y (metres), capacity, wheelchairSpots, warmth 0-2, draught, side
+- Table: id, label (optional display label, e.g. `A1`–`D11` for `event-hall-v2`), x, y (metres), capacity, wheelchairSpots, warmth 0-2, draught, side
 - Unit: id, label, size, needs [wheelchair, elderly], side, code, status [expected, arrived]
 - A family larger than a table is split into units with a "together" preference.
 - Rule: id, type [apart, together, avoid_draught, fixed_table, near], unit ids, hard, table_id (for fixed_table), max_distance_m (for near)
@@ -30,7 +30,7 @@ flowchart LR
 DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<version>`, `OCC#<tableId>`, `META`.
 
 ## Hall Layout & Fixtures
-- 44 tables in 4 columns × 11 rows: Bride side (`x = 3, 7`), 3 m central Bride's aisle (`x = 9..12`), Groom side (`x = 14, 18`), cross aisle (`y = 20..22`), side aisles (`x = -1.2..0.4`, `x = 19.6..21.2`).
+- 44 tables in 4 columns × 11 rows: left of the aisle (`x = 3, 7`, columns `A`, `B`), 3 m central Bride's aisle (`x = 9..12`), right of the aisle (`x = 14, 18`, columns `C`, `D`), rows `1`–`11` from mandap to entrance, cross aisle (`y = 20..22`), side aisles (`x = -1.2..0.4`, `x = 19.6..21.2`). Shared tables (`T06`, `T17` on the left; `T28`, `T39` on the right) sit in both halves.
 - Venue fixtures (mandap, entrance doors, wall heaters, aisle runners) live in `web/src/map/venueFixtures.ts`, shared by both the 2D SVG map and the 3D hall scene.
 
 ## Solver

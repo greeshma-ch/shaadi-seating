@@ -81,3 +81,26 @@ export function formatWheelchairSpots(table: Pick<Table, "wheelchair_spots"> & {
   return `Wheelchair spots: ${spots}`;
 }
 
+export function isTableDimmed(
+  tableSide: string,
+  sideFilter: "all" | "bride" | "groom"
+): boolean {
+  return sideFilter !== "all" && tableSide !== "shared" && tableSide !== sideFilter;
+}
+
+/** Display label for a table: stored guest-friendly label (e.g. "B4") or internal ID fallback. */
+export function tableDisplayLabel(table: Pick<Table, "id" | "label">): string {
+  return table.label ?? table.id;
+}
+
+/** Natural sort comparator for table display labels (e.g. A1..A11, B1..B11, or T01..T44). */
+export function compareTableLabels(
+  a: Pick<Table, "id" | "label">,
+  b: Pick<Table, "id" | "label">
+): number {
+  return tableDisplayLabel(a).localeCompare(tableDisplayLabel(b), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
