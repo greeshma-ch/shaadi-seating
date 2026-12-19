@@ -38,8 +38,8 @@ DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<ve
 ## Solver
 - Variable x[unit, table] is boolean; each unit gets exactly one table.
 - Hard: capacity, wheelchair spots, apart, fixed table, elderly not in draught.
-- Soft (weighted): warmth for elderly, together, near, side.
-- Re-plan: large penalty per moved guest, previous plan as solver hint, arrived units fixed.
+- Soft (weighted): warmth for elderly (`+2 * warmth`, max `+4`), side preference (`+5` matching side for non-shared units, `+2` shared table, `0` opposite side), together (`+5`), near, avoid draught (`+3`), fixed table (`+4`).
+- Re-plan: penalty per moved guest (`max_total_pref + 1`, so 1 moved guest always outweighs all preference rewards), previous plan as solver hint, arrived units fixed.
 - Time limit 15 s. Return FEASIBLE results and report that they are not proven optimal.
 - Infeasible: re-run with assumption literals on hard rules, single worker, and report the
   conflicting set. It may not be the smallest set.
@@ -48,7 +48,7 @@ DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<ve
 | Method | Path | Who |
 |---|---|---|
 | POST | /events/{id}/guests | planner |
-| POST | /events/{id}/units | planner |
+| POST | /events/{id}/units | planner (requires `side`: `bride`, `groom`, or `either` -> `shared`) |
 | DELETE | /events/{id}/units/{unitId} | planner (also deletes rules mentioning unit) |
 | POST | /events/{id}/rules | planner (pending rule + solve, server rollback) |
 | DELETE | /events/{id}/rules/{ruleId} | planner (pending delete + solve, server rollback) |

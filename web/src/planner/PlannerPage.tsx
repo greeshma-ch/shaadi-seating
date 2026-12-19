@@ -1,7 +1,9 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
 import {
+  canFitOnRequestedSideWithoutMoving,
   formatRuleSummary,
+  formatSideBadge,
   rulesAffectingTable,
   searchFamilies,
   searchUnitsForRule,
@@ -166,8 +168,13 @@ export function PlannerPage() {
 
   const [lateLabel, setLateLabel] = useState(() => nextLateFamilyLabel(SAMPLE_OVERVIEW.units));
   const [lateSize, setLateSize] = useState(6);
+  const [lateSide, setLateSide] = useState<"" | "bride" | "groom" | "either">("");
   const [needElderly, setNeedElderly] = useState(false);
   const [needWheelchair, setNeedWheelchair] = useState(false);
+  const [lastLatePlacementCheck, setLastLatePlacementCheck] = useState<{
+    unitId: string;
+    hadRoomOnRequestedSide: boolean;
+  } | null>(null);
   const [awayFromPicks, setAwayFromPicks] = useState<
     Array<{ unitId: string; label: string; tableLabel: string; hard: boolean }>
   >([]);
@@ -322,15 +329,32 @@ export function PlannerPage() {
       setSolveError("Family label must be 1 to 40 characters.");
       return;
     }
+    if (!lateSide) {
+      setSolveError("Please choose a side (Bride, Groom, or Either).");
+      return;
+    }
     const needs: Array<"wheelchair" | "elderly"> = [];
     if (needElderly) needs.push("elderly");
     if (needWheelchair) needs.push("wheelchair");
+
+    const mappedSide: "bride" | "groom" | "shared" = lateSide === "either" ? "shared" : lateSide;
+    const hardApartIds = awayFromPicks.filter((p) => p.hard).map((p) => p.unitId);
+    const hadRoomOnRequestedSide = canFitOnRequestedSideWithoutMoving(
+      mappedSide,
+      lateSize,
+      needs,
+      overview.tables,
+      overview.units,
+      assignments,
+      hardApartIds
+    );
 
     setSolving(true);
     setAddingFamily(true);
     setSolveError(null);
     setSolveResult(null);
     setLastAddedUnitId(null);
+    setLastLatePlacementCheck(null);
 
     let createdUnitId: string | undefined;
     try {
@@ -341,10 +365,12 @@ export function PlannerPage() {
       const { unit } = await addLateUnit(overview.eventId, passcode, {
         label: trimmed,
         size: lateSize,
+        side: lateSide,
         needs,
         requestId,
       });
       createdUnitId = unit.id;
+      setLastLatePlacementCheck({ unitId: unit.id, hadRoomOnRequestedSide });
       setAddingFamily(false);
       const apartRules = awayFromPicks.map((p) => ({
         unitIdA: unit.id,
@@ -353,6 +379,7 @@ export function PlannerPage() {
       }));
       await runSolveAndPoll(passcode, createdUnitId, apartRules);
       setAwayFromPicks([]);
+      setLateSide("");
     } catch (err) {
       setAddingFamily(false);
       if (createdUnitId && passcode) {
@@ -694,6 +721,33 @@ export function PlannerPage() {
                 />
               </label>
 
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { value: "bride", text: "Bride" },
+                      { value: "groom", text: "Groom" },
+                      { value: "either", text: "Either" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setLateSide(opt.value)}
+                      aria-pressed={lateSide === opt.value}
+                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
+                        lateSide === opt.value
+                          ? "bg-[#5C162E] text-[#FAF5EE]"
+                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                 <input
                   type="checkbox"
@@ -703,6 +757,33 @@ export function PlannerPage() {
                 />
                 Elderly
               </label>
+
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { value: "bride", text: "Bride" },
+                      { value: "groom", text: "Groom" },
+                      { value: "either", text: "Either" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setLateSide(opt.value)}
+                      aria-pressed={lateSide === opt.value}
+                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
+                        lateSide === opt.value
+                          ? "bg-[#5C162E] text-[#FAF5EE]"
+                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                 <input
@@ -854,7 +935,34 @@ export function PlannerPage() {
                   </label>
                 )}
 
-                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
+                <fieldset className="flex flex-col gap-1">
+                <legend className="text-xs font-medium text-[#5C162E]">Side (required)</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { value: "bride", text: "Bride" },
+                      { value: "groom", text: "Groom" },
+                      { value: "either", text: "Either" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setLateSide(opt.value)}
+                      aria-pressed={lateSide === opt.value}
+                      className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
+                        lateSide === opt.value
+                          ? "bg-[#5C162E] text-[#FAF5EE]"
+                          : "border border-[#D4BFA8] bg-white text-[#5C162E]"
+                      }`}
+                    >
+                      {opt.text}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
                   <input
                     type="checkbox"
                     checked={ruleHard}
@@ -960,15 +1068,35 @@ export function PlannerPage() {
                 {addedUnits.length > 0 && (
                   <p className="text-xs text-[#5C162E]">
                     Added:{" "}
-                    {addedUnits.map((a, idx) => (
-                      <span key={a.unitId}>
-                        {idx > 0 ? ", " : ""}
-                        {a.label} ({a.size} guests) → Table {tblLabel(a.toTable)}
-                        {tblLabel(a.toTable) !== a.toTable && (
-                          <span className="ml-1 text-[11px] text-[#8A5A44]">({a.toTable})</span>
-                        )}
-                      </span>
-                    ))}
+                    {addedUnits.map((a, idx) => {
+                      const tObj = overview.tables.find((t) => t.id === a.toTable);
+                      const uObj = overview.units.find((u) => u.id === a.unitId);
+                      const tSide = tObj?.side ?? "shared";
+                      const uSide = uObj?.side ?? "shared";
+                      const tLbl = tblLabel(a.toTable);
+                      let sideNote = "";
+                      if (uSide === "shared") {
+                        sideNote = `placed at Table ${tLbl}`;
+                      } else if (tSide === uSide || tSide === "shared") {
+                        sideNote = `Table ${tLbl}, ${uSide} side`;
+                      } else if (
+                        lastLatePlacementCheck?.unitId === a.unitId &&
+                        !lastLatePlacementCheck.hadRoomOnRequestedSide
+                      ) {
+                        sideNote = `placed at Table ${tLbl} (${tSide} side): no free seats on the ${uSide} side without moving guests`;
+                      } else {
+                        sideNote = `placed at Table ${tLbl} (${tSide} side)`;
+                      }
+                      return (
+                        <span key={a.unitId}>
+                          {idx > 0 ? ", " : ""}
+                          {a.label} ({a.size} guests) → {sideNote}
+                          {tLbl !== a.toTable && (
+                            <span className="ml-1 text-[11px] text-[#8A5A44]">({a.toTable})</span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </p>
                 )}
 
@@ -1142,8 +1270,13 @@ export function PlannerPage() {
                             : "bg-white text-[#2E131B] hover:bg-[#FAF5EE]"
                         }`}
                       >
-                        <span>
-                          {item.label} ({item.size})
+                        <span className="flex items-center gap-2">
+                          <span>
+                            {item.label} ({item.size})
+                          </span>
+                          <span className="rounded bg-[#FAF5EE] border border-[#E2D0BA] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
+                            {formatSideBadge(item.side)}
+                          </span>
                         </span>
                         <span className="font-semibold text-[#5C162E]">
                           Table {item.tableLabel}
@@ -1286,6 +1419,9 @@ export function PlannerPage() {
                       <p className="text-sm font-semibold text-[#2E131B]">{unit.label}</p>
                       <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-[#6E4942]">
                         <span>{unit.size} guests</span>
+                        <span className="rounded border border-[#E2D0BA] bg-[#FAF5EE] px-1.5 py-0.5 font-medium text-[#5C162E]">
+                          {formatSideBadge(unit.side)}
+                        </span>
                         <span>· {unit.status}</span>
                         {unit.id.startsWith("U_FILL_") && (
                           <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 font-medium text-[#5C162E]">

@@ -19,6 +19,7 @@ from core.ddb import (
 
 _CACHED_PASSCODE: str | None = None
 _ALLOWED_NEEDS = {"wheelchair", "elderly"}
+_ALLOWED_SIDES = {"bride": "bride", "groom": "groom", "either": "shared"}
 _ALLOWED_RULE_TYPES = {"apart", "together", "near"}
 _MAX_RULES_PER_EVENT = 100
 _LOCK_TTL_S = 90
@@ -592,6 +593,11 @@ def _handle_add_unit(event_id: str, raw_body: str) -> dict[str, Any]:
         return _json_response(400, {"error": "Needs may only contain 'wheelchair' or 'elderly'"})
     needs = sorted(set(raw_needs))
 
+    raw_side = str(body.get("side", "")).strip().lower()
+    if raw_side not in _ALLOWED_SIDES:
+        return _json_response(400, {"error": "Side must be 'bride', 'groom', or 'either'"})
+    unit_side = _ALLOWED_SIDES[raw_side]
+
     req_id = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("requestId", "")))[:24]
     if not req_id:
         req_id = uuid.uuid4().hex[:12]
@@ -603,7 +609,7 @@ def _handle_add_unit(event_id: str, raw_body: str) -> dict[str, Any]:
         "label": label,
         "size": raw_size,
         "needs": needs,
-        "side": "shared",
+        "side": unit_side,
         "code": code,
         "status": "expected",
     }

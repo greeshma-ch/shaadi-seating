@@ -16,6 +16,7 @@ import type { AddedUnit, MoveDetail, Rule, Table, Unit } from "../planner/types"
 import {
   compareTableLabels,
   distanceToMandap,
+  formatSideBadge,
   formatWheelchairSpots,
   isTableDimmed,
   nearestHeater,
@@ -871,11 +872,16 @@ export default function Hall3DView({
                         <span>
                           {u.label} ({u.size})
                         </span>
-                        {u.id.startsWith("U_FILL_") && (
-                          <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
-                            Demo filler
+                        <div className="flex items-center gap-1">
+                          <span className="rounded bg-[#FAF5EE] border border-[#E2D0BA] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
+                            {formatSideBadge(u.side)}
                           </span>
-                        )}
+                          {u.id.startsWith("U_FILL_") && (
+                            <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
+                              Demo filler
+                            </span>
+                          )}
+                        </div>
                       </li>
                     ))}
                   </ul>

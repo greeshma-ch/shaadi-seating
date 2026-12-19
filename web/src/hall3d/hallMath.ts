@@ -197,6 +197,7 @@ export function compareTableLabels(
 export interface FamilySearchResult {
   label: string;
   size: number;
+  side: string;
   tableId: string;
   tableLabel: string;
 }
@@ -207,7 +208,7 @@ export interface RuleUnitPick extends FamilySearchResult {
 
 function rankFamilyMatches(
   query: string,
-  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size" | "side">>,
   assignments: ReadonlyArray<[string, string]>,
   tables: ReadonlyArray<Pick<Table, "id" | "label">>,
   limit = 8
@@ -246,6 +247,7 @@ function rankFamilyMatches(
         unitId: unit.id,
         label: unit.label,
         size: unit.size,
+        side: unit.side,
         tableId: table.id,
         tableLabel: tableDisplayLabel(table),
       },
@@ -270,28 +272,81 @@ function rankFamilyMatches(
 /**
  * Search seated families by label (plain text, case-insensitive, capped at 40 chars).
  * Ranks exact, whole-word, prefix, then substring matches.
- * Returns only label, size, and table identifiers — never guest codes or private fields.
+ * Returns only label, size, side, and table identifiers — never guest codes or private fields.
  */
 export function searchFamilies(
   query: string,
-  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size" | "side">>,
   assignments: ReadonlyArray<[string, string]>,
   tables: ReadonlyArray<Pick<Table, "id" | "label">>,
   limit = 8
 ): FamilySearchResult[] {
   return rankFamilyMatches(query, units, assignments, tables, limit).map(
-    ({ label, size, tableId, tableLabel }) => ({ label, size, tableId, tableLabel })
+    ({ label, size, side, tableId, tableLabel }) => ({ label, size, side, tableId, tableLabel })
   );
 }
 
 /** Search seated families for planner rule-building (includes internal `unitId`). */
 export function searchUnitsForRule(
   query: string,
-  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size" | "side">>,
   assignments: ReadonlyArray<[string, string]>,
   tables: ReadonlyArray<Pick<Table, "id" | "label">>,
   limit = 8
 ): RuleUnitPick[] {
   return rankFamilyMatches(query, units, assignments, tables, limit);
+}
+
+export function formatSideBadge(side: string): string {
+  if (side === "bride") return "Bride";
+  if (side === "groom") return "Groom";
+  return "Shared";
+}
+
+/**
+ * Check whether at least one table on the requested side (including shared tables)
+ * can fit a late family without moving any currently seated guests.
+ */
+export function canFitOnRequestedSideWithoutMoving(
+  requestedSide: "bride" | "groom" | "shared",
+  size: number,
+  needs: ReadonlyArray<"wheelchair" | "elderly">,
+  tables: ReadonlyArray<Table>,
+  units: ReadonlyArray<Unit>,
+  assignments: ReadonlyArray<[string, string]>,
+  hardApartUnitIds: ReadonlyArray<string> = []
+): boolean {
+  if (requestedSide === "shared") return true;
+
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const usedSeats = new Map<string, number>();
+  const usedWheelchair = new Map<string, number>();
+  const blockedTables = new Set<string>();
+  const apartSet = new Set(hardApartUnitIds);
+
+  for (const [uid, tid] of assignments) {
+    const u = unitById.get(uid);
+    if (!u) continue;
+    usedSeats.set(tid, (usedSeats.get(tid) ?? 0) + u.size);
+    if (u.needs.includes("wheelchair")) {
+      usedWheelchair.set(tid, (usedWheelchair.get(tid) ?? 0) + 1);
+    }
+    if (apartSet.has(uid)) {
+      blockedTables.add(tid);
+    }
+  }
+
+  for (const t of tables) {
+    if (t.side !== requestedSide && t.side !== "shared") continue;
+    if (blockedTables.has(t.id)) continue;
+    if (needs.includes("elderly") && t.draught) continue;
+    if (needs.includes("wheelchair") && t.wheelchair_spots - (usedWheelchair.get(t.id) ?? 0) < 1) {
+      continue;
+    }
+    if (t.capacity - (usedSeats.get(t.id) ?? 0) >= size) {
+      return true;
+    }
+  }
+  return false;
 }
 

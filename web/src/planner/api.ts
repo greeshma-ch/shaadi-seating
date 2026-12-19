@@ -129,7 +129,13 @@ export async function pollSolveStatus(
 export async function addLateUnit(
   eventId: string,
   passcode: string,
-  payload: { label: string; size: number; needs: Array<"wheelchair" | "elderly">; requestId: string }
+  payload: {
+    label: string;
+    size: number;
+    side: "bride" | "groom" | "either";
+    needs: Array<"wheelchair" | "elderly">;
+    requestId: string;
+  }
 ): Promise<{ unit: Unit }> {
   const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/units`;
   const resp = await fetch(url, {

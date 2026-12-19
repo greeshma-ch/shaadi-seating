@@ -350,3 +350,34 @@ def test_delete_rule_iam_policy_and_decimal_lock(monkeypatch) -> None:
     assert ok_resp["statusCode"] == 202
     assert tbl.items[(pk, "RULE#R_PLANNER_DEC1")]["pendingState"] == "delete"
     assert len(started) == 1
+
+
+def test_side_preference_and_moved_guest_outweighs_all_preferences() -> None:
+    from core.models import Table, Unit
+
+    # 1. With new weights (+5 matching side, +2 shared), elderly unit still chooses matching side over warmth-2 wrong side
+    tables = [
+        Table(id="T_BRIDE", x=3.0, y=2.0, capacity=10, wheelchair_spots=1, warmth=0, draught=False, side="bride"),
+        Table(id="T_GROOM", x=18.0, y=2.0, capacity=10, wheelchair_spots=1, warmth=2, draught=False, side="groom"),
+    ]
+    elderly_bride = Unit(id="U_EB", label="Elderly Bride", size=2, needs=["elderly"], side="bride", code="EB1")
+    ev1 = Event(id="ev-side-1", tables=tables, units=[elderly_bride], rules=[])
+    res1 = solve(ev1, time_limit_s=10.0, seed=42)
+    assert res1.plan is not None
+    assert dict(res1.plan.assignments)["U_EB"] == "T_BRIDE"
+
+    # 2. When bride side has no free seats, late bride unit goes to groom side without moving seated guests
+    seated_bride = Unit(id="U_SB", label="Seated Bride", size=9, needs=[], side="bride", code="SB1")
+    init_plan = Plan(version=1, assignments=[("U_SB", "T_BRIDE")])
+    late_bride = Unit(id="U_LB", label="Late Bride", size=2, needs=[], side="bride", code="LB1")
+    ev2 = Event(id="ev-side-2", tables=tables, units=[seated_bride, late_bride], rules=[])
+    res2 = solve(ev2, previous_plan=init_plan, time_limit_s=10.0, seed=42)
+    assert res2.plan is not None
+    assert dict(res2.plan.assignments)["U_SB"] == "T_BRIDE"
+    assert dict(res2.plan.assignments)["U_LB"] == "T_GROOM"
+    assert res2.stats["guests_moved"] == 0
+
+    # 3. Verify 1 moved guest outweighs all preference rewards (even with +5 side + warmth + soft rules)
+    assert res2.stats["max_preference_score"] > 0
+    # Moving U_SB (9 guests) to T_GROOM to fit U_LB at T_BRIDE is never chosen because move penalty > max_total_pref
+    assert res2.stats["units_moved"] == 0

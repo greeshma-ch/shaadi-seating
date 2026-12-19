@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { VENUE_FIXTURES } from "../map/venueFixtures.ts";
 import {
+  canFitOnRequestedSideWithoutMoving,
   compareTableLabels,
   distanceToMandap,
   formatRuleSummary,
+  formatSideBadge,
   formatWheelchairSpots,
   isTableDimmed,
   nearestHeater,
@@ -189,9 +191,9 @@ test("searchFamilies ranks whole-word, prefix, then substring, handles duplicate
   assert.equal(results[4].label, "Subpatel");
   assert.equal(results[4].tableLabel, "T03"); // fallback to ID when label is null
 
-  // Never returns anything other than label, size, tableId, tableLabel (no guest codes, needs, etc.)
+  // Never returns anything other than label, size, side, tableId, tableLabel (no guest codes, needs, etc.)
   for (const r of results) {
-    assert.deepEqual(Object.keys(r).sort(), ["label", "size", "tableId", "tableLabel"]);
+    assert.deepEqual(Object.keys(r).sort(), ["label", "side", "size", "tableId", "tableLabel"]);
     assert.equal("code" in r, false);
   }
 
@@ -253,5 +255,29 @@ test("rulesAffectingTable and formatRuleSummary use plain English, Must/Prefers,
     assert.equal(/fixed_table|avoid_draught|max_distance_m/.test(text), false, `snake_case leaked in: ${text}`);
     assert.ok(text.includes("Must") || text.includes("Prefers"), `Missing Must/Prefers marker in: ${text}`);
   }
+});
+
+test("canFitOnRequestedSideWithoutMoving checks free seats, draught/wheelchair, shared tables, and formatSideBadge", () => {
+  assert.equal(formatSideBadge("bride"), "Bride");
+  assert.equal(formatSideBadge("groom"), "Groom");
+  assert.equal(formatSideBadge("shared"), "Shared");
+
+  const tables = [
+    { id: "T1", label: "A1", x: 3, y: 2, capacity: 10, wheelchair_spots: 0, warmth: 1, draught: true, side: "bride" },
+    { id: "T2", label: "C1", x: 14, y: 2, capacity: 10, wheelchair_spots: 1, warmth: 1, draught: false, side: "groom" },
+  ];
+  const units = [
+    { id: "U1", label: "Seated", size: 6, needs: [], side: "bride", status: "expected" as const },
+  ];
+  const assignments: Array<[string, string]> = [["U1", "T1"]];
+
+  // Size 4 non-elderly fits on bride side (10 - 6 = 4)
+  assert.equal(canFitOnRequestedSideWithoutMoving("bride", 4, [], tables, units, assignments), true);
+  // Size 5 does NOT fit on bride side without moving guests
+  assert.equal(canFitOnRequestedSideWithoutMoving("bride", 5, [], tables, units, assignments), false);
+  // Elderly needs non-draughty table, and T1 is draughty -> false
+  assert.equal(canFitOnRequestedSideWithoutMoving("bride", 2, ["elderly"], tables, units, assignments), false);
+  // "shared" ("either") accepts any side
+  assert.equal(canFitOnRequestedSideWithoutMoving("shared", 5, [], tables, units, assignments), true);
 });
 
