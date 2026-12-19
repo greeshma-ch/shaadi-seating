@@ -25,3 +25,6 @@ dist/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+.superpowers/
+docs/superpowers/
