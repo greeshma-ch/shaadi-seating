@@ -21,12 +21,14 @@ class Table:
     warmth: int
     draught: bool
     side: str
+    label: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Table:
+        raw_label = data.get("label")
         return cls(
             id=str(data["id"]),
             x=float(data["x"]),
@@ -36,6 +38,7 @@ class Table:
             warmth=int(data["warmth"]),
             draught=bool(data["draught"]),
             side=str(data["side"]),
+            label=str(raw_label) if raw_label is not None else None,
         )
 
 

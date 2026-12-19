@@ -1,4 +1,5 @@
 import type { Table, Unit } from "../planner/types";
+import { VENUE_FIXTURES } from "./venueFixtures";
 
 interface FloorPlanSvgProps {
   tables: Table[];
@@ -11,17 +12,14 @@ interface FloorPlanSvgProps {
 }
 
 function getFillColors(used: number, capacity: number): { bg: string; border: string; text: string } {
-  if (used === 0) {
-    return { bg: "#FAF5EE", border: "#C8B6A2", text: "#4A2C2A" };
-  }
   const ratio = used / Math.max(1, capacity);
   if (ratio >= 0.95) {
-    return { bg: "#5C162E", border: "#3F0D1E", text: "#FAF5EE" };
+    return { bg: "#B8533C", border: "#7A2D1D", text: "#FAF5EE" };
   }
   if (ratio >= 0.6) {
-    return { bg: "#E6A93B", border: "#B57913", text: "#2D1606" };
+    return { bg: "#E8A8B4", border: "#9E4B5B", text: "#2E131B" };
   }
-  return { bg: "#F6DFB2", border: "#C68D2E", text: "#3B1E14" };
+  return { bg: "#F3E1C0", border: "#B58D4C", text: "#2E131B" };
 }
 
 export function FloorPlanSvg({
@@ -42,30 +40,37 @@ export function FloorPlanSvg({
     }
   }
 
-  const maxX = Math.max(...tables.map((t) => t.x), 42);
-  const maxY = Math.max(...tables.map((t) => t.y), 14);
-  const padX = 52;
-  const topStageH = 68;
-  const bottomPad = 48;
-  const scaleX = 12.5;
-  const scaleY = 18.0;
-  const svgWidth = Math.round(maxX * scaleX + padX * 2);
-  const svgHeight = Math.round(maxY * scaleY + topStageH + bottomPad);
+  const minX = -3.0;
+  const maxX = 24.0;
+  const minY = -5.0;
+  const maxY = 49.0;
+  const scaleX = 20.0;
+  const scaleY = 14.5;
+  const svgWidth = Math.round((maxX - minX) * scaleX);
+  const svgHeight = Math.round((maxY - minY) * scaleY);
+
+  const toSvgX = (xm: number) => (xm - minX) * scaleX;
+  const toSvgY = (ym: number) => (ym - minY) * scaleY;
+
+  const mandapX = toSvgX(VENUE_FIXTURES.mandap.x);
+  const mandapY = toSvgY(VENUE_FIXTURES.mandap.y);
+  const mandapW = VENUE_FIXTURES.mandap.width * scaleX;
+  const mandapH = VENUE_FIXTURES.mandap.depth * scaleY;
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C162E]">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#C68D2E] bg-[#F6DFB2]" />
-            Light (&lt;60%)
+            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#B58D4C] bg-[#F3E1C0]" />
+            Available (&lt;60%)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#B57913] bg-[#E6A93B]" />
+            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#9E4B5B] bg-[#E8A8B4]" />
             Filling (60–94%)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#3F0D1E] bg-[#5C162E]" />
+            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#7A2D1D] bg-[#B8533C]" />
             Full (95%+)
           </span>
           <span className="inline-flex items-center gap-1">
@@ -74,6 +79,9 @@ export function FloorPlanSvg({
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#5C162E]" />
             〰 Draughty
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true">▲</span> Heater
           </span>
           {(movedFromTableIds?.size || movedToTableIds?.size) ? (
             <>
@@ -88,77 +96,131 @@ export function FloorPlanSvg({
             </>
           ) : null}
         </div>
-        <span className="text-[11px] text-[#7B524B] sm:hidden">Swipe hall ↔ to tap any table</span>
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-3 shadow-inner">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          className="min-w-[600px] w-full h-auto select-none"
+          className="mx-auto w-full max-w-[540px] h-auto select-none"
           role="img"
-          aria-label="Wedding hall seating floor plan with 44 tables, stage, and doors"
+          aria-label="Wedding hall seating floor plan with 44 tables, central aisle, mandap at top, heaters, and entrance doors"
         >
-          {/* Stage */}
+          {/* Lighter aisle runners */}
+          {VENUE_FIXTURES.aisles.map((aisle) => {
+            const ax = toSvgX(aisle.xMin);
+            const ay = toSvgY(aisle.yMin);
+            const aw = (aisle.xMax - aisle.xMin) * scaleX;
+            const ah = (aisle.yMax - aisle.yMin) * scaleY;
+            return (
+              <rect
+                key={aisle.id}
+                x={ax}
+                y={ay}
+                width={aw}
+                height={ah}
+                fill="#F5E9D6"
+                rx={4}
+              />
+            );
+          })}
+
+          {/* Shared Mandap / Stage fixture at top */}
           <rect
-            x={svgWidth / 2 - 130}
-            y={12}
-            width={260}
-            height={36}
-            rx={18}
+            x={mandapX - mandapW / 2}
+            y={mandapY - mandapH / 2}
+            width={mandapW}
+            height={mandapH}
+            rx={14}
             fill="#5C162E"
+            stroke="#D4AF37"
+            strokeWidth={2}
           />
           <text
-            x={svgWidth / 2}
-            y={35}
+            x={mandapX}
+            y={mandapY + 5}
             textAnchor="middle"
-            fill="#FAF5EE"
+            fill="#FFF6E8"
             fontSize={13}
             fontWeight="700"
             letterSpacing="2"
           >
-            MANDAP / STAGE
+            {VENUE_FIXTURES.mandap.label}
           </text>
 
-          {/* Doors near draughty perimeter corners */}
-          {[
-            { x: 24, y: 24, label: "DOOR" },
-            { x: svgWidth - 24, y: 24, label: "DOOR" },
-            { x: 24, y: svgHeight - 16, label: "DOOR" },
-            { x: svgWidth - 24, y: svgHeight - 16, label: "DOOR" },
-          ].map((door, idx) => (
-            <g key={idx}>
-              <rect
-                x={door.x - 22}
-                y={door.y - 10}
-                width={44}
-                height={20}
-                rx={4}
-                fill="#EFE2D0"
-                stroke="#8A5A44"
-                strokeWidth={1}
-              />
-              <text
-                x={door.x}
-                y={door.y + 4}
-                textAnchor="middle"
-                fill="#5C162E"
-                fontSize={9}
-                fontWeight="700"
-              >
-                {door.label}
-              </text>
-            </g>
-          ))}
+          {/* Side labels */}
+          <text x={toSvgX(5.0)} y={toSvgY(-0.5)} textAnchor="middle" fill="#6E4942" fontSize={11} fontWeight="700">
+            BRIDE SIDE
+          </text>
+          <text x={toSvgX(16.0)} y={toSvgY(-0.5)} textAnchor="middle" fill="#6E4942" fontSize={11} fontWeight="700">
+            GROOM SIDE
+          </text>
+
+          {/* Shared Entrance Doors at bottom */}
+          {VENUE_FIXTURES.doors.map((door) => {
+            const dx = toSvgX(door.x);
+            const dy = toSvgY(door.y);
+            return (
+              <g key={door.id}>
+                <rect
+                  x={dx - 24}
+                  y={dy - 10}
+                  width={48}
+                  height={20}
+                  rx={4}
+                  fill="#EFE2D0"
+                  stroke="#5C162E"
+                  strokeWidth={1.2}
+                />
+                <text
+                  x={dx}
+                  y={dy + 4}
+                  textAnchor="middle"
+                  fill="#5C162E"
+                  fontSize={9}
+                  fontWeight="700"
+                >
+                  {door.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Shared Heaters against outer walls */}
+          {VENUE_FIXTURES.heaters.map((heater) => {
+            const hx = toSvgX(heater.x);
+            const hy = toSvgY(heater.y);
+            return (
+              <g key={heater.id} aria-label={heater.label}>
+                <polygon
+                  points={`${hx},${hy - 9} ${hx - 8},${hy + 6} ${hx + 8},${hy + 6}`}
+                  fill="#E07A22"
+                  stroke="#5C162E"
+                  strokeWidth={1.2}
+                />
+                <text
+                  x={hx}
+                  y={hy + 17}
+                  textAnchor="middle"
+                  fill="#8B3A00"
+                  fontSize={8}
+                  fontWeight="700"
+                >
+                  {heater.label}
+                </text>
+              </g>
+            );
+          })}
 
           {/* Tables */}
           {tables.map((table) => {
-            const cx = padX + table.x * scaleX;
-            const cy = topStageH + table.y * scaleY;
+            const cx = toSvgX(table.x);
+            const cy = toSvgY(table.y);
             const used = seatsByTable.get(table.id) ?? 0;
             const colors = getFillColors(used, table.capacity);
             const isSelected = table.id === selectedTableId;
             const isMovedFrom = movedFromTableIds?.has(table.id) ?? false;
             const isMovedTo = movedToTableIds?.has(table.id) ?? false;
+            const displayLabel = table.label ?? table.id;
 
             return (
               <g
@@ -172,14 +234,13 @@ export function FloorPlanSvg({
                 }}
                 role="button"
                 tabIndex={0}
-                aria-label={`Table ${table.id}, ${used} of ${table.capacity} seats${
+                aria-label={`Table ${displayLabel}, ${used} of ${table.capacity} seats${
                   table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
                 }${table.draught ? ", draughty" : ""}${isMovedFrom ? ", moved from" : ""}${
                   isMovedTo ? ", moved to" : ""
                 }`}
                 className="cursor-pointer focus:outline-none"
               >
-                {/* Invisible 44px+ hit target */}
                 <circle cx={cx} cy={cy} r={24} fill="transparent" />
                 {isMovedFrom && (
                   <circle
@@ -208,7 +269,7 @@ export function FloorPlanSvg({
                     cy={cy}
                     r={26}
                     fill="none"
-                    stroke="#D99B26"
+                    stroke="#D4AF37"
                     strokeWidth={2.5}
                   />
                 )}
@@ -229,7 +290,7 @@ export function FloorPlanSvg({
                   fontSize={10}
                   fontWeight="700"
                 >
-                  {table.id}
+                  {displayLabel}
                 </text>
                 <text
                   x={cx}
@@ -244,13 +305,7 @@ export function FloorPlanSvg({
                 {table.wheelchair_spots > 0 && (
                   <g transform={`translate(${cx + 13}, ${cy - 18})`}>
                     <circle r={7} fill="#FAF5EE" stroke="#5C162E" strokeWidth={1} />
-                    <text
-                      x={0}
-                      y={3}
-                      textAnchor="middle"
-                      fontSize={9}
-                      fill="#5C162E"
-                    >
+                    <text x={0} y={3} textAnchor="middle" fontSize={9} fill="#5C162E">
                       ♿
                     </text>
                   </g>

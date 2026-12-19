@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
+
+const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
 import {
   addDemoFiller,
   addLateUnit,
@@ -15,7 +17,7 @@ import {
 import type { EventOverview, SolveStatusResponse } from "./types";
 
 const SAMPLE_OVERVIEW = sampleData as unknown as EventOverview;
-const DEFAULT_EVENT_ID = SAMPLE_OVERVIEW.eventId;
+const EVENT_OPTIONS = ["event-hall-v2", "event-42"] as const;
 
 function formatProgressLabel(stage: string | null | undefined, adding: boolean): string {
   if (adding) return "Adding late family…";
@@ -41,6 +43,7 @@ export function PlannerPage() {
   const [selectedTableId, setSelectedTableId] = useState<string | null>(
     SAMPLE_OVERVIEW.tables[0]?.id ?? null
   );
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
 
   const [solving, setSolving] = useState(false);
   const [addingFamily, setAddingFamily] = useState(false);
@@ -53,6 +56,8 @@ export function PlannerPage() {
   const [needWheelchair, setNeedWheelchair] = useState(false);
   const [lastAddedUnitId, setLastAddedUnitId] = useState<string | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
+
+  const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
 
   const isUnlocked = passcode !== null;
   const hasDemoFiller = overview.units.some((u) => u.id.startsWith("U_FILL_"));
@@ -67,7 +72,7 @@ export function PlannerPage() {
     setUnlocking(true);
     setAuthError(null);
     try {
-      const liveOverview = await fetchOverview(DEFAULT_EVENT_ID, candidate);
+      const liveOverview = await fetchOverview(selectedEventId, candidate);
       setPasscode(candidate);
       setPasscodeInput("");
       setOverview(liveOverview);
@@ -84,6 +89,20 @@ export function PlannerPage() {
       setOverview(SAMPLE_OVERVIEW);
     } finally {
       setUnlocking(false);
+    }
+  }
+
+  async function handleSwitchEvent(nextEventId: string) {
+    setSelectedEventId(nextEventId);
+    if (!passcode || solving) return;
+    setSolveError(null);
+    setSolveResult(null);
+    setLastAddedUnitId(null);
+    try {
+      const liveOverview = await fetchOverview(nextEventId, passcode);
+      setOverview(liveOverview);
+    } catch (err) {
+      setSolveError(err instanceof Error ? err.message : "Could not load event");
     }
   }
 
@@ -239,6 +258,8 @@ export function PlannerPage() {
 
   const assignments = overview.plan?.assignments ?? [];
   const unitMap = new Map(overview.units.map((u) => [u.id, u]));
+  const tableLabelMap = new Map(overview.tables.map((t) => [t.id, t.label ?? t.id]));
+  const tblLabel = (tid: string) => tableLabelMap.get(tid) ?? tid;
   const selectedTable = overview.tables.find((t) => t.id === selectedTableId) ?? null;
   const selectedUnits = selectedTable
     ? assignments
@@ -301,6 +322,19 @@ export function PlannerPage() {
             </form>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Select event"
+                value={selectedEventId}
+                onChange={(e) => handleSwitchEvent(e.target.value)}
+                disabled={solving}
+                className="min-h-[44px] rounded-lg border border-[#F2C777]/50 bg-[#461022] px-2.5 text-xs font-semibold text-[#FAF5EE]"
+              >
+                {EVENT_OPTIONS.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleSolve}
@@ -440,7 +474,7 @@ export function PlannerPage() {
                   <p className="text-xs text-[#5C162E]">
                     Added:{" "}
                     {addedUnits
-                      .map((a) => `${a.label} (${a.size} guests) → Table ${a.toTable}`)
+                      .map((a) => `${a.label} (${a.size} guests) → Table ${tblLabel(a.toTable)}`)
                       .join(", ")}
                   </p>
                 )}
@@ -453,7 +487,8 @@ export function PlannerPage() {
                     <ul className="mt-1.5 space-y-1 text-xs text-[#2E131B]">
                       {movedDetails.map((m) => (
                         <li key={m.unitId}>
-                          {m.label} ({m.size} guests): Table {m.fromTable} → Table {m.toTable}
+                          {m.label} ({m.size} guests): Table {tblLabel(m.fromTable)} → Table{" "}
+                          {tblLabel(m.toTable)}
                         </li>
                       ))}
                     </ul>
@@ -498,24 +533,75 @@ export function PlannerPage() {
           </section>
         )}
 
-        {/* SVG Floor Plan */}
-        <FloorPlanSvg
-          tables={overview.tables}
-          units={overview.units}
-          assignments={assignments}
-          selectedTableId={selectedTableId}
-          onSelectTable={setSelectedTableId}
-          movedFromTableIds={movedFromTableIds}
-          movedToTableIds={movedToTableIds}
-        />
+        {/* View Mode Toggle (2D Map / 3D Hall) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl border border-[#E2D0BA] bg-[#FFFBF5] p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("2d")}
+              className={`min-h-[44px] rounded-lg px-4 text-xs font-semibold ${
+                viewMode === "2d" ? "bg-[#5C162E] text-[#FAF5EE]" : "text-[#5C162E]"
+              }`}
+            >
+              2D Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("3d")}
+              className={`min-h-[44px] rounded-lg px-4 text-xs font-semibold ${
+                viewMode === "3d" ? "bg-[#5C162E] text-[#FAF5EE]" : "text-[#5C162E]"
+              }`}
+            >
+              3D Hall &amp; Seat View
+            </button>
+          </div>
+        </div>
 
-        {/* Selected Table Details */}
-        {selectedTable && (
+        {/* 2D SVG Floor Plan or Lazy-Loaded 3D Hall */}
+        {viewMode === "3d" ? (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-8 text-center text-sm text-[#5C162E]">
+                Loading 3D hall view…
+              </div>
+            }
+          >
+            <Hall3DView
+              tables={overview.tables}
+              units={overview.units}
+              rules={overview.rules}
+              assignments={assignments}
+              selectedTableId={selectedTableId}
+              onSelectTable={setSelectedTableId}
+              movedDetails={movedDetails}
+              addedUnits={addedUnits}
+              onFallbackTo2D={() => setViewMode("2d")}
+            />
+          </Suspense>
+        ) : (
+          <FloorPlanSvg
+            tables={overview.tables}
+            units={overview.units}
+            assignments={assignments}
+            selectedTableId={selectedTableId}
+            onSelectTable={setSelectedTableId}
+            movedFromTableIds={movedFromTableIds}
+            movedToTableIds={movedToTableIds}
+          />
+        )}
+
+        {/* Selected Table Details (2D mode; 3D mode has its own side panel) */}
+        {viewMode === "2d" && selectedTable && (
           <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE2D0] pb-3">
               <div>
                 <h2 className="font-serif text-lg font-bold text-[#5C162E]">
-                  Table {selectedTable.id}
+                  Table {selectedTable.label ?? selectedTable.id}
+                  {selectedTable.label && selectedTable.label !== selectedTable.id && (
+                    <span className="ml-1.5 text-xs font-normal text-[#8A5A44]">
+                      ({selectedTable.id})
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-[#6E4942]">
                   {selectedSeatsUsed} / {selectedTable.capacity} seats ·{" "}
