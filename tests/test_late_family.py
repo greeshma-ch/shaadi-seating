@@ -199,7 +199,7 @@ def test_demo_fill_forces_late_family_moves_and_removal_restores_solve(monkeypat
         None,
     )
     assert rem_resp["statusCode"] == 200
-    assert json.loads(rem_resp["body"])["version"] == 4
+    assert json.loads(rem_resp["body"])["version"] == 5
     assert not any(
         sk.startswith(("UNIT#U_FILL_", "UNIT#U_LATE_", "RULE#R_FILL_")) for (_, sk) in store
     )

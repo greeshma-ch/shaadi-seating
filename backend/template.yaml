@@ -93,6 +93,7 @@ Resources:
               Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
+                - dynamodb:UpdateItem
                 - dynamodb:DeleteItem
                 - dynamodb:BatchWriteItem
                 - dynamodb:Query
@@ -139,6 +140,18 @@ Resources:
             ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/units/{unitId}
             Method: delete
+        AddRule:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/rules
+            Method: post
+        DeleteRule:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/rules/{ruleId}
+            Method: delete
         DemoFill:
           Type: HttpApi
           Properties:
@@ -183,6 +196,8 @@ Resources:
       MemorySize: 512
       CodeUri: functions/validate/
       Handler: app.lambda_handler
+      Layers:
+        - !Ref CoreLayer
       Environment:
         Variables:
           TABLE_NAME: !Ref SeatingTable
@@ -257,6 +272,7 @@ Resources:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
               Resource: !GetAtt SeatingTable.Arn
 
   ExplainFunction:
@@ -266,6 +282,8 @@ Resources:
       MemorySize: 512
       CodeUri: functions/explain/
       Handler: app.lambda_handler
+      Layers:
+        - !Ref CoreLayer
       Environment:
         Variables:
           TABLE_NAME: !Ref SeatingTable
@@ -273,8 +291,10 @@ Resources:
         - Statement:
             - Effect: Allow
               Action:
+                - dynamodb:Query
                 - dynamodb:GetItem
                 - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
               Resource: !GetAtt SeatingTable.Arn
 
   SolveStateMachine:

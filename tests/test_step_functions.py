@@ -61,17 +61,38 @@ class _FakeTable:
             return {"Item": self.store[key]}
         return {}
 
-    def put_item(self, Item: dict, ConditionExpression: str | None = None) -> dict:
+    def put_item(
+        self,
+        Item: dict,
+        ConditionExpression: str | None = None,
+        ExpressionAttributeValues: dict | None = None,
+        **kwargs,
+    ) -> dict:
         key = (Item["PK"], Item["SK"])
         if ConditionExpression and key in self.store:
-            raise _FakeClientError("ConditionalCheckFailedException")
+            if "expiresAt < :now" in ConditionExpression and ExpressionAttributeValues:
+                if int(self.store[key].get("expiresAt", 0)) >= int(ExpressionAttributeValues[":now"]):
+                    raise _FakeClientError("ConditionalCheckFailedException")
+            else:
+                raise _FakeClientError("ConditionalCheckFailedException")
         self.store[key] = Item
         return {}
 
-    def delete_item(self, Key: dict, ConditionExpression: str | None = None) -> dict:
+    def delete_item(
+        self,
+        Key: dict,
+        ConditionExpression: str | None = None,
+        ExpressionAttributeValues: dict | None = None,
+        **kwargs,
+    ) -> dict:
         key = (Key["PK"], Key["SK"])
-        if ConditionExpression and key not in self.store:
-            raise _FakeClientError("ConditionalCheckFailedException")
+        if ConditionExpression:
+            if "attribute_exists(PK)" in ConditionExpression and key not in self.store:
+                raise _FakeClientError("ConditionalCheckFailedException")
+            if "runId = :r" in ConditionExpression and ExpressionAttributeValues:
+                existing = self.store.get(key)
+                if existing is not None and existing.get("runId") != ExpressionAttributeValues[":r"]:
+                    raise _FakeClientError("ConditionalCheckFailedException")
         self.store.pop(key, None)
         return {}
 

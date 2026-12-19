@@ -3,15 +3,15 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from core.ddb import from_ddb, to_ddb
+from core.ddb import from_ddb, select_rules_for_run, to_ddb
 from core.models import Event, Plan
 from solver.model import solve
 
 
 def _load_event_and_latest_plan(
-    event_id: str, table_name: str
+    event_id: str, table_name: str, run_id: str | None = None
 ) -> tuple[Event, Plan | None, int]:
-    """Load tables, units, rules, and latest plan version from DynamoDB."""
+    """Load tables, units, rules visible to `run_id`, and latest plan version from DynamoDB."""
     import boto3
     from boto3.dynamodb.conditions import Key
 
@@ -28,7 +28,8 @@ def _load_event_and_latest_plan(
 
     tables = [from_ddb(item["data"]) for item in items if str(item["SK"]).startswith("TABLE#")]
     units = [from_ddb(item["data"]) for item in items if str(item["SK"]).startswith("UNIT#")]
-    rules = [from_ddb(item["data"]) for item in items if str(item["SK"]).startswith("RULE#")]
+    rule_items = [item for item in items if str(item["SK"]).startswith("RULE#")]
+    rules = select_rules_for_run(rule_items, run_id)
     event = Event.from_dict({"id": event_id, "tables": tables, "units": units, "rules": rules})
 
     plan_items = [item for item in items if str(item["SK"]).startswith("PLAN#")]
@@ -53,7 +54,7 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     elif event_id is not None:
         table_name = os.environ["TABLE_NAME"]
         event, previous_plan, base_plan_version = _load_event_and_latest_plan(
-            str(event_id), table_name
+            str(event_id), table_name, run_id=str(run_id) if run_id is not None else None
         )
     else:
         return {"status": "error", "error": "Payload must include 'event' or 'eventId'"}

@@ -26,6 +26,7 @@ export interface Rule {
   hard: boolean;
   table_id?: string | null;
   max_distance_m?: number | null;
+  note?: string | null;
 }
 
 export interface Plan {

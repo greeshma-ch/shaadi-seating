@@ -1,12 +1,19 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
-import { searchFamilies, type FamilySearchResult } from "../hall3d/hallMath";
+import {
+  searchFamilies,
+  searchUnitsForRule,
+  type FamilySearchResult,
+  type RuleUnitPick,
+} from "../hall3d/hallMath";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 
 const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
 import {
   addDemoFiller,
   addLateUnit,
+  createRuleAndSolve,
+  deleteRuleAndSolve,
   deleteUnit,
   fetchOverview,
   formatConflictPlainEnglish,
@@ -15,7 +22,142 @@ import {
   startSolve,
   UnauthorizedError,
 } from "./api";
-import type { EventOverview, SolveStatusResponse } from "./types";
+import type { EventOverview, Rule, SolveStatusResponse, Unit } from "./types";
+
+function nextLateFamilyLabel(units: ReadonlyArray<Pick<Unit, "id" | "label">>): string {
+  const existing = new Set(units.map((u) => u.label.trim().toLowerCase()));
+  let n = units.filter((u) => u.id.startsWith("U_LATE_")).length + 1;
+  while (existing.has(`late family ${n}`)) {
+    n += 1;
+  }
+  return `Late family ${n}`;
+}
+
+function formatRulePlainEnglish(
+  rule: Rule,
+  unitById: Map<string, Unit>,
+  assignmentByUnit: Map<string, string>,
+  tblLabel: (tid: string) => string
+): string {
+  const names = rule.unit_ids.map((uid) => unitById.get(uid)?.label ?? "Family");
+  const pairText = names.join(" & ");
+  const tableLabels = rule.unit_ids
+    .map((uid) => {
+      const tid = assignmentByUnit.get(uid);
+      return tid ? `Table ${tblLabel(tid)}` : "Unseated";
+    })
+    .join(" · ");
+  const strength = rule.hard ? "Hard" : "Soft";
+  switch (rule.type) {
+    case "apart":
+      return `${strength}: Keep ${pairText} apart (${tableLabels})`;
+    case "together":
+      return `${strength}: Seat ${pairText} together (${tableLabels})`;
+    case "near":
+      return `${strength}: Seat ${pairText} within ${rule.max_distance_m ?? "?"} m (${tableLabels})`;
+    case "avoid_draught":
+      return `${strength}: Keep ${pairText} away from draught (${tableLabels})`;
+    case "fixed_table":
+      return `${strength}: Pin ${pairText} to Table ${tblLabel(rule.table_id ?? "")}`;
+    default:
+      return `${strength} ${rule.type}: ${pairText}`;
+  }
+}
+
+function RuleFamilyPicker({
+  id,
+  label,
+  selected,
+  onSelect,
+  units,
+  assignments,
+  tables,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  selected: RuleUnitPick | null;
+  onSelect: (pick: RuleUnitPick | null) => void;
+  units: EventOverview["units"];
+  assignments: Array<[string, string]>;
+  tables: EventOverview["tables"];
+  disabled: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const trimmed = query.trim().slice(0, 40);
+  const matches = searchUnitsForRule(query, units, assignments, tables);
+
+  return (
+    <div className="relative flex-1 min-w-[180px]">
+      <label htmlFor={id} className="block text-xs font-medium text-[#5C162E]">
+        {label}
+      </label>
+      {selected ? (
+        <div className="mt-1 flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#D4AF37] bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E]">
+          <span>
+            {selected.label} ({selected.size}) · Table {selected.tableLabel}
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              onSelect(null);
+              setQuery("");
+            }}
+            className="min-h-[36px] rounded px-2 text-xs text-[#8B1E24] hover:bg-[#EFE2D0] disabled:opacity-50"
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <>
+          <input
+            id={id}
+            type="text"
+            maxLength={40}
+            disabled={disabled}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => {
+              if (trimmed) setOpen(true);
+            }}
+            placeholder="Search family…"
+            className="mt-1 min-h-[44px] w-full rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B] focus:border-[#5C162E] focus:outline-none disabled:opacity-60"
+          />
+          {open && trimmed.length > 0 && (
+            <div className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#D4BFA8] bg-white shadow-md">
+              {matches.length === 0 ? (
+                <p className="px-3 py-2.5 text-xs text-[#6E4942]">No family found</p>
+              ) : (
+                matches.map((m) => (
+                  <button
+                    key={m.unitId}
+                    type="button"
+                    onClick={() => {
+                      onSelect(m);
+                      setQuery("");
+                      setOpen(false);
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[#EFE2D0] px-3 py-2 text-left text-xs text-[#2E131B] last:border-b-0 hover:bg-[#FAF5EE]"
+                  >
+                    <span>
+                      {m.label} ({m.size})
+                    </span>
+                    <span className="font-semibold text-[#5C162E]">Table {m.tableLabel}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 const SAMPLE_OVERVIEW = sampleData as unknown as EventOverview;
 const EVENT_OPTIONS = ["event-hall-v2", "event-42"] as const;
@@ -51,12 +193,23 @@ export function PlannerPage() {
   const [solveResult, setSolveResult] = useState<SolveStatusResponse | null>(null);
   const [solveError, setSolveError] = useState<string | null>(null);
 
-  const [lateLabel, setLateLabel] = useState("Late Family");
+  const [lateLabel, setLateLabel] = useState(() => nextLateFamilyLabel(SAMPLE_OVERVIEW.units));
   const [lateSize, setLateSize] = useState(6);
   const [needElderly, setNeedElderly] = useState(false);
   const [needWheelchair, setNeedWheelchair] = useState(false);
+  const [awayFromPicks, setAwayFromPicks] = useState<
+    Array<{ unitId: string; label: string; tableLabel: string; hard: boolean }>
+  >([]);
+  const [awayPickerValue, setAwayPickerValue] = useState<RuleUnitPick | null>(null);
   const [lastAddedUnitId, setLastAddedUnitId] = useState<string | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
+
+  const [ruleUnitA, setRuleUnitA] = useState<RuleUnitPick | null>(null);
+  const [ruleUnitB, setRuleUnitB] = useState<RuleUnitPick | null>(null);
+  const [ruleType, setRuleType] = useState<"apart" | "together" | "near">("apart");
+  const [ruleHard, setRuleHard] = useState(true);
+  const [ruleDistance, setRuleDistance] = useState(6);
+  const [ruleNote, setRuleNote] = useState("");
 
   const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
 
@@ -128,8 +281,11 @@ export function PlannerPage() {
     setLastAddedUnitId(null);
   }
 
-  async function runSolveAndPoll(activePasscode: string, cleanupUnitId?: string): Promise<void> {
-    const { runId } = await startSolve(overview.eventId, activePasscode);
+  async function pollRunId(
+    runId: string,
+    activePasscode: string,
+    cleanupUnitId?: string
+  ): Promise<void> {
     while (true) {
       const status = await pollSolveStatus(overview.eventId, runId, activePasscode);
       setSolveResult(status);
@@ -137,19 +293,34 @@ export function PlannerPage() {
         if (status.runStatus === "saved") {
           const refreshed = await fetchOverview(overview.eventId, activePasscode);
           setOverview(refreshed);
+          setLateLabel(nextLateFamilyLabel(refreshed.units));
           if (cleanupUnitId) {
             setLastAddedUnitId(cleanupUnitId);
           }
-        } else if (cleanupUnitId) {
-          await deleteUnit(overview.eventId, activePasscode, cleanupUnitId).catch(() => {});
+        } else {
+          if (cleanupUnitId) {
+            await deleteUnit(overview.eventId, activePasscode, cleanupUnitId).catch(() => {});
+          }
           const refreshed = await fetchOverview(overview.eventId, activePasscode).catch(() => null);
-          if (refreshed) setOverview(refreshed);
+          if (refreshed) {
+            setOverview(refreshed);
+            setLateLabel(nextLateFamilyLabel(refreshed.units));
+          }
           setLastAddedUnitId(null);
         }
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
+  }
+
+  async function runSolveAndPoll(
+    activePasscode: string,
+    cleanupUnitId?: string,
+    apartRules?: Array<{ unitIdA: string; unitIdB: string; hard: boolean }>
+  ): Promise<void> {
+    const { runId } = await startSolve(overview.eventId, activePasscode, apartRules);
+    await pollRunId(runId, activePasscode, cleanupUnitId);
   }
 
   async function handleSolve() {
@@ -204,7 +375,13 @@ export function PlannerPage() {
       });
       createdUnitId = unit.id;
       setAddingFamily(false);
-      await runSolveAndPoll(passcode, createdUnitId);
+      const apartRules = awayFromPicks.map((p) => ({
+        unitIdA: unit.id,
+        unitIdB: p.unitId,
+        hard: p.hard,
+      }));
+      await runSolveAndPoll(passcode, createdUnitId, apartRules);
+      setAwayFromPicks([]);
     } catch (err) {
       setAddingFamily(false);
       if (createdUnitId && passcode) {
@@ -218,6 +395,65 @@ export function PlannerPage() {
       }
     } finally {
       setAddingFamily(false);
+      setSolving(false);
+    }
+  }
+
+  async function handleAddRule(e: FormEvent) {
+    e.preventDefault();
+    if (!passcode || solving || demoBusy) return;
+    if (!ruleUnitA || !ruleUnitB) {
+      setSolveError("Select both Family A and Family B from the search.");
+      return;
+    }
+    if (ruleUnitA.unitId === ruleUnitB.unitId) {
+      setSolveError("Choose two different families.");
+      return;
+    }
+    const trimmedNote = ruleNote.trim().slice(0, 80);
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      const { runId } = await createRuleAndSolve(overview.eventId, passcode, {
+        type: ruleType,
+        unit_ids: [ruleUnitA.unitId, ruleUnitB.unitId],
+        hard: ruleHard,
+        ...(ruleType === "near" ? { max_distance_m: ruleDistance } : {}),
+        ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+      await pollRunId(runId, passcode);
+      setRuleUnitA(null);
+      setRuleUnitB(null);
+      setRuleNote("");
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not add rule");
+      }
+    } finally {
+      setSolving(false);
+    }
+  }
+
+  async function handleRemoveRule(ruleId: string) {
+    if (!passcode || solving || demoBusy) return;
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      const { runId } = await deleteRuleAndSolve(overview.eventId, passcode, ruleId);
+      await pollRunId(runId, passcode);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not remove rule");
+      }
+    } finally {
       setSolving(false);
     }
   }
@@ -472,12 +708,212 @@ export function PlannerPage() {
 
               <button
                 type="submit"
-                disabled={solving}
+                disabled={solving || demoBusy}
                 className="min-h-[44px] rounded-lg bg-[#5C162E] px-4 text-sm font-semibold text-[#FAF5EE] transition hover:bg-[#741D3B] disabled:opacity-60"
               >
                 {solving ? "Working…" : "Add & Solve"}
               </button>
             </form>
+
+            <div className="mt-3 border-t border-[#EFE2D0] pt-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <RuleFamilyPicker
+                  id="late-away-from"
+                  label="Keep away from (optional)"
+                  selected={awayPickerValue}
+                  onSelect={(pick) => {
+                    if (pick && !awayFromPicks.some((p) => p.unitId === pick.unitId)) {
+                      setAwayFromPicks((prev) => [
+                        ...prev,
+                        { unitId: pick.unitId, label: pick.label, tableLabel: pick.tableLabel, hard: true },
+                      ]);
+                    }
+                    setAwayPickerValue(null);
+                  }}
+                  units={overview.units}
+                  assignments={assignments}
+                  tables={overview.tables}
+                  disabled={solving || demoBusy}
+                />
+              </div>
+              {awayFromPicks.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {awayFromPicks.map((p) => (
+                    <span
+                      key={p.unitId}
+                      className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[#D4BFA8] bg-[#FAF5EE] px-3 py-1 text-xs text-[#5C162E]"
+                    >
+                      <span>
+                        {p.label} (Table {p.tableLabel})
+                      </span>
+                      <button
+                        type="button"
+                        disabled={solving || demoBusy}
+                        onClick={() =>
+                          setAwayFromPicks((prev) =>
+                            prev.map((item) =>
+                              item.unitId === p.unitId ? { ...item, hard: !item.hard } : item
+                            )
+                          )
+                        }
+                        className="rounded bg-[#EFE2D0] px-1.5 py-0.5 font-semibold"
+                      >
+                        {p.hard ? "Hard" : "Soft"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={solving || demoBusy}
+                        aria-label={`Remove ${p.label}`}
+                        onClick={() =>
+                          setAwayFromPicks((prev) => prev.filter((item) => item.unitId !== p.unitId))
+                        }
+                        className="font-bold text-[#8B1E24]"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Seating Rules Panel (Planner Only) */}
+        {isUnlocked && (
+          <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm space-y-3">
+            <div className="border-b border-[#EFE2D0] pb-2">
+              <h2 className="font-serif text-base font-bold text-[#5C162E]">Seating rules</h2>
+              <p className="mt-0.5 text-xs text-[#6E4942]">
+                Rules apply to families. To separate two people in the same family, split the family first.
+              </p>
+            </div>
+
+            <form onSubmit={handleAddRule} className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <RuleFamilyPicker
+                  id="rule-family-a"
+                  label="Family A"
+                  selected={ruleUnitA}
+                  onSelect={setRuleUnitA}
+                  units={overview.units}
+                  assignments={assignments}
+                  tables={overview.tables}
+                  disabled={solving || demoBusy}
+                />
+                <RuleFamilyPicker
+                  id="rule-family-b"
+                  label="Family B"
+                  selected={ruleUnitB}
+                  onSelect={setRuleUnitB}
+                  units={overview.units}
+                  assignments={assignments}
+                  tables={overview.tables}
+                  disabled={solving || demoBusy}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                  Rule
+                  <select
+                    value={ruleType}
+                    disabled={solving || demoBusy}
+                    onChange={(e) =>
+                      setRuleType(e.target.value as "apart" | "together" | "near")
+                    }
+                    className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+                  >
+                    <option value="apart">Keep apart</option>
+                    <option value="together">Seat together</option>
+                    <option value="near">Seat near</option>
+                  </select>
+                </label>
+
+                {ruleType === "near" && (
+                  <label className="flex flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                    Max distance (m)
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      step={0.5}
+                      disabled={solving || demoBusy}
+                      value={ruleDistance}
+                      onChange={(e) => setRuleDistance(Math.max(1, Number(e.target.value) || 4))}
+                      className="min-h-[44px] w-28 rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+                    />
+                  </label>
+                )}
+
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#E2D0BA] bg-[#FAF5EE] px-3 text-xs font-medium text-[#5C162E]">
+                  <input
+                    type="checkbox"
+                    checked={ruleHard}
+                    disabled={solving || demoBusy}
+                    onChange={(e) => setRuleHard(e.target.checked)}
+                    className="h-4 w-4 accent-[#5C162E]"
+                  />
+                  {ruleHard ? "Hard rule (must hold)" : "Soft preference"}
+                </label>
+
+                <label className="flex flex-1 min-w-[180px] flex-col gap-1 text-xs font-medium text-[#5C162E]">
+                  Note (optional, max 80 chars)
+                  <input
+                    type="text"
+                    maxLength={80}
+                    disabled={solving || demoBusy}
+                    value={ruleNote}
+                    onChange={(e) => setRuleNote(e.target.value)}
+                    placeholder="Reason for this rule…"
+                    className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={solving || demoBusy || !ruleUnitA || !ruleUnitB}
+                  className="min-h-[44px] rounded-lg bg-[#5C162E] px-4 text-sm font-semibold text-[#FAF5EE] transition hover:bg-[#741D3B] disabled:opacity-60"
+                >
+                  {solving ? "Working…" : "Add rule & Solve"}
+                </button>
+              </div>
+            </form>
+
+            <div className="border-t border-[#EFE2D0] pt-3">
+              <p className="text-xs font-semibold text-[#5C162E]">
+                Active rules ({overview.rules.length})
+              </p>
+              {overview.rules.length === 0 ? (
+                <p className="mt-1 text-xs text-[#6E4942]">No rules configured.</p>
+              ) : (
+                <ul className="mt-2 max-h-60 divide-y divide-[#EFE2D0] overflow-y-auto text-xs">
+                  {overview.rules.map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="text-[#2E131B]">
+                          {formatRulePlainEnglish(r, unitMap, assignmentByUnit, tblLabel)}
+                        </p>
+                        {r.note && <p className="text-[11px] text-[#6E4942]">Note: {r.note}</p>}
+                      </div>
+                      {(r.type === "apart" || r.type === "together" || r.type === "near") && (
+                        <button
+                          type="button"
+                          disabled={solving || demoBusy}
+                          onClick={() => handleRemoveRule(r.id)}
+                          className="min-h-[44px] rounded-lg border border-[#8B1E24]/40 px-3 text-xs font-semibold text-[#8B1E24] hover:bg-[#FDF2F2] disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         )}
 

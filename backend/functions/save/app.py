@@ -7,7 +7,7 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from core.ddb import from_ddb, to_ddb
+from core.ddb import finalize_pending_rules, from_ddb, release_event_lock, to_ddb
 
 _DDB_TABLE = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
 
@@ -35,6 +35,8 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
     latest_version = int(latest_items[0]["version"]) if latest_items else 0
 
     if latest_version != base_version:
+        finalize_pending_rules(_DDB_TABLE, pk, run_id, commit=False)
+        release_event_lock(_DDB_TABLE, pk, run_id=run_id)
         _DDB_TABLE.update_item(
             Key={"PK": pk, "SK": f"RUN#{run_id}"},
             UpdateExpression="SET #s = :s",
@@ -108,6 +110,8 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
         )
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            finalize_pending_rules(_DDB_TABLE, pk, run_id, commit=False)
+            release_event_lock(_DDB_TABLE, pk, run_id=run_id)
             _DDB_TABLE.update_item(
                 Key={"PK": pk, "SK": f"RUN#{run_id}"},
                 UpdateExpression="SET #s = :s",
@@ -121,6 +125,9 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
                 "basePlanVersion": base_version,
             }
         raise
+
+    finalize_pending_rules(_DDB_TABLE, pk, run_id, commit=True)
+    release_event_lock(_DDB_TABLE, pk, run_id=run_id)
 
     _DDB_TABLE.update_item(
         Key={"PK": pk, "SK": f"RUN#{run_id}"},

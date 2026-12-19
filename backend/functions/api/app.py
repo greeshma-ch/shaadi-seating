@@ -5,13 +5,24 @@ import json
 import os
 import re
 import secrets
+import time
 import uuid
 from typing import Any
 
-from core.ddb import from_ddb, to_ddb
+from core.ddb import (
+    finalize_pending_rules,
+    from_ddb,
+    release_event_lock,
+    select_rules_for_run,
+    to_ddb,
+)
 
 _CACHED_PASSCODE: str | None = None
 _ALLOWED_NEEDS = {"wheelchair", "elderly"}
+_ALLOWED_RULE_TYPES = {"apart", "together", "near"}
+_MAX_RULES_PER_EVENT = 100
+_LOCK_TTL_S = 90
+_PENDING_MAX_AGE_S = 300
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -119,21 +130,348 @@ def _build_execution_arn(state_machine_arn: str, run_id: str) -> str:
     return state_machine_arn.replace(":stateMachine:", ":execution:", 1) + f":{run_id}"
 
 
+def _acquire_event_lock(ddb_table: Any, pk: str, run_id: str) -> bool:
+    """Acquire per-event mutation lock with conditional write and short expiry."""
+    from botocore.exceptions import ClientError
+
+    now = int(time.time())
+    try:
+        ddb_table.put_item(
+            Item={
+                "PK": pk,
+                "SK": "LOCK",
+                "runId": run_id,
+                "expiresAt": now + _LOCK_TTL_S,
+            },
+            ConditionExpression="attribute_not_exists(PK) OR expiresAt < :now",
+            ExpressionAttributeValues={":now": now},
+        )
+        return True
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def _cleanup_stale_pending_rules(ddb_table: Any, pk: str) -> None:
+    """Remove or restore pending rules left by dead runs older than 5 minutes."""
+    from boto3.dynamodb.conditions import Key
+
+    cutoff = int(time.time()) - _PENDING_MAX_AGE_S
+    resp = ddb_table.query(KeyConditionExpression=Key("PK").eq(pk) & Key("SK").begins_with("RULE#"))
+    for item in resp.get("Items", []):
+        p_state = item.get("pendingState")
+        p_at = item.get("pendingAt")
+        if not p_state or p_at is None or int(p_at) >= cutoff:
+            continue
+        key = {"PK": pk, "SK": item["SK"]}
+        if p_state == "add":
+            ddb_table.delete_item(Key=key)
+        elif p_state == "delete":
+            ddb_table.update_item(
+                Key=key,
+                UpdateExpression="REMOVE pendingState, pendingRunId, pendingAt",
+            )
+
+
+def _query_event_items(ddb_table: Any, pk: str) -> list[dict[str, Any]]:
+    from boto3.dynamodb.conditions import Key
+
+    items: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(pk)}
+    while True:
+        resp = ddb_table.query(**kwargs)
+        items.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    return items
+
+
+def _validate_new_rule(
+    body: dict[str, Any],
+    tables: list[dict[str, Any]],
+    units: list[dict[str, Any]],
+    active_rules: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Validate rule payload against existing units, tables, and active rules."""
+    rule_type = body.get("type")
+    if rule_type not in _ALLOWED_RULE_TYPES:
+        return None, _json_response(400, {"error": "Rule type must be apart, together, or near"})
+
+    raw_units = body.get("unit_ids")
+    if not isinstance(raw_units, list) or len(raw_units) != 2:
+        return None, _json_response(400, {"error": "Exactly two family units must be selected"})
+    uid_a, uid_b = str(raw_units[0]), str(raw_units[1])
+    if not uid_a or not uid_b or uid_a == uid_b:
+        return None, _json_response(400, {"error": "Choose two different families"})
+
+    unit_map = {str(u["id"]): u for u in units}
+    if uid_a not in unit_map or uid_b not in unit_map:
+        return None, _json_response(400, {"error": "Selected family was not found in this event"})
+
+    hard = body.get("hard")
+    if not isinstance(hard, bool):
+        return None, _json_response(400, {"error": "hard must be a boolean"})
+
+    max_distance_m: float | None = None
+    if rule_type == "near":
+        raw_dist = body.get("max_distance_m")
+        if isinstance(raw_dist, bool) or not isinstance(raw_dist, (int, float)) or raw_dist <= 0 or raw_dist > 100:
+            return None, _json_response(400, {"error": "max_distance_m must be between 0 and 100"})
+        max_distance_m = float(raw_dist)
+
+    raw_note = body.get("note")
+    note: str | None = None
+    if raw_note is not None:
+        cleaned = str(raw_note).strip()
+        if len(cleaned) > 80:
+            return None, _json_response(400, {"error": "Note must be 80 characters or fewer"})
+        if cleaned:
+            note = cleaned
+
+    if len(active_rules) >= _MAX_RULES_PER_EVENT:
+        return None, _json_response(400, {"error": f"Maximum of {_MAX_RULES_PER_EVENT} rules per event reached"})
+
+    pair = tuple(sorted([uid_a, uid_b]))
+    for existing in active_rules:
+        ex_pair = tuple(sorted(str(u) for u in existing.get("unit_ids", [])))
+        if ex_pair != pair:
+            continue
+        ex_type = existing.get("type")
+        if ex_type == rule_type:
+            return None, _json_response(409, {"error": f"This pair already has a {rule_type} rule"})
+        if {ex_type, rule_type} == {"apart", "together"}:
+            return None, _json_response(
+                400, {"error": "These families already have a conflicting rule (apart vs together)"}
+            )
+
+    if rule_type == "together" and hard:
+        combined_size = int(unit_map[uid_a]["size"]) + int(unit_map[uid_b]["size"])
+        max_cap = max((int(t["capacity"]) for t in tables), default=0)
+        if combined_size > max_cap:
+            return None, _json_response(
+                400,
+                {
+                    "error": (
+                        f"Combined family size ({combined_size}) exceeds the largest table capacity ({max_cap})"
+                    )
+                },
+            )
+
+    rule_id = f"R_PLANNER_{uuid.uuid4().hex[:10].upper()}"
+    rule_data: dict[str, Any] = {
+        "id": rule_id,
+        "type": rule_type,
+        "unit_ids": [uid_a, uid_b],
+        "hard": hard,
+        "table_id": None,
+        "max_distance_m": max_distance_m,
+        "note": note,
+    }
+    return rule_data, None
+
+
 def _handle_start_solve(event_id: str, raw_body: str) -> dict[str, Any]:
     import boto3
 
-    state_machine_arn = os.environ["STATE_MACHINE_ARN"]
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
     run_id = str(uuid.uuid4())
+    if not _acquire_event_lock(ddb_table, pk, run_id):
+        return _json_response(409, {"error": "Another change is running"})
+
+    _cleanup_stale_pending_rules(ddb_table, pk)
     body = json.loads(raw_body) if raw_body else {}
     seed = int(body.get("seed", 42))
+    apart_rules = body.get("apartRules") or []
+    pending_rule_ids: list[str] = []
 
-    sfn = boto3.client("stepfunctions")
-    sfn.start_execution(
-        stateMachineArn=state_machine_arn,
-        name=run_id,
-        input=json.dumps({"eventId": event_id, "runId": run_id, "seed": seed}),
+    try:
+        if apart_rules:
+            if not isinstance(apart_rules, list):
+                release_event_lock(ddb_table, pk, run_id=run_id)
+                return _json_response(400, {"error": "apartRules must be a list"})
+            items = _query_event_items(ddb_table, pk)
+            tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+            units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+            active_rules = select_rules_for_run(
+                [i for i in items if str(i["SK"]).startswith("RULE#")], None
+            )
+            now = int(time.time())
+            for spec in apart_rules:
+                rule_data, err = _validate_new_rule(
+                    {
+                        "type": "apart",
+                        "unit_ids": [spec.get("unitIdA"), spec.get("unitIdB")],
+                        "hard": bool(spec.get("hard", True)),
+                    },
+                    tables,
+                    units,
+                    active_rules,
+                )
+                if err is not None or rule_data is None:
+                    finalize_pending_rules(ddb_table, pk, run_id, commit=False)
+                    release_event_lock(ddb_table, pk, run_id=run_id)
+                    return err or _json_response(400, {"error": "Invalid apart rule"})
+                ddb_table.put_item(
+                    Item=to_ddb(
+                        {
+                            "PK": pk,
+                            "SK": f"RULE#{rule_data['id']}",
+                            "data": rule_data,
+                            "pendingState": "add",
+                            "pendingRunId": run_id,
+                            "pendingAt": now,
+                        }
+                    ),
+                    ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+                )
+                active_rules.append(rule_data)
+                pending_rule_ids.append(rule_data["id"])
+
+        state_machine_arn = os.environ["STATE_MACHINE_ARN"]
+        sfn = boto3.client("stepfunctions")
+        sfn.start_execution(
+            stateMachineArn=state_machine_arn,
+            name=run_id,
+            input=json.dumps(
+                {
+                    "eventId": event_id,
+                    "runId": run_id,
+                    "seed": seed,
+                    "pendingRuleIds": pending_rule_ids,
+                }
+            ),
+        )
+    except Exception:
+        finalize_pending_rules(ddb_table, pk, run_id, commit=False)
+        release_event_lock(ddb_table, pk, run_id=run_id)
+        raise
+
+    return _json_response(
+        202,
+        {
+            "eventId": event_id,
+            "runId": run_id,
+            "executionId": run_id,
+            "pendingRuleIds": pending_rule_ids,
+        },
     )
-    return _json_response(202, {"eventId": event_id, "runId": run_id, "executionId": run_id})
+
+
+def _handle_add_rule(event_id: str, raw_body: str) -> dict[str, Any]:
+    import boto3
+
+    if not raw_body:
+        return _json_response(400, {"error": "Request body is required"})
+    body = json.loads(raw_body)
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    run_id = str(uuid.uuid4())
+    if not _acquire_event_lock(ddb_table, pk, run_id):
+        return _json_response(409, {"error": "Another change is running"})
+
+    try:
+        _cleanup_stale_pending_rules(ddb_table, pk)
+        items = _query_event_items(ddb_table, pk)
+        tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+        units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+        active_rules = select_rules_for_run(
+            [i for i in items if str(i["SK"]).startswith("RULE#")], None
+        )
+        rule_data, err = _validate_new_rule(body, tables, units, active_rules)
+        if err is not None or rule_data is None:
+            release_event_lock(ddb_table, pk, run_id=run_id)
+            return err or _json_response(400, {"error": "Invalid rule"})
+
+        now = int(time.time())
+        ddb_table.put_item(
+            Item=to_ddb(
+                {
+                    "PK": pk,
+                    "SK": f"RULE#{rule_data['id']}",
+                    "data": rule_data,
+                    "pendingState": "add",
+                    "pendingRunId": run_id,
+                    "pendingAt": now,
+                }
+            ),
+            ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+        )
+
+        sfn = boto3.client("stepfunctions")
+        sfn.start_execution(
+            stateMachineArn=os.environ["STATE_MACHINE_ARN"],
+            name=run_id,
+            input=json.dumps(
+                {
+                    "eventId": event_id,
+                    "runId": run_id,
+                    "seed": int(body.get("seed", 42)),
+                    "pendingRuleIds": [rule_data["id"]],
+                }
+            ),
+        )
+    except Exception:
+        finalize_pending_rules(ddb_table, pk, run_id, commit=False)
+        release_event_lock(ddb_table, pk, run_id=run_id)
+        raise
+
+    return _json_response(
+        202,
+        {"eventId": event_id, "runId": run_id, "executionId": run_id, "rule": rule_data},
+    )
+
+
+def _handle_delete_rule(event_id: str, rule_id: str) -> dict[str, Any]:
+    import boto3
+    from botocore.exceptions import ClientError
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    run_id = str(uuid.uuid4())
+    if not _acquire_event_lock(ddb_table, pk, run_id):
+        return _json_response(409, {"error": "Another change is running"})
+
+    try:
+        _cleanup_stale_pending_rules(ddb_table, pk)
+        now = int(time.time())
+        try:
+            ddb_table.update_item(
+                Key={"PK": pk, "SK": f"RULE#{rule_id}"},
+                UpdateExpression="SET pendingState = :ps, pendingRunId = :pr, pendingAt = :pa",
+                ConditionExpression="attribute_exists(PK) AND attribute_exists(SK) AND attribute_not_exists(pendingState)",
+                ExpressionAttributeValues={":ps": "delete", ":pr": run_id, ":pa": now},
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                release_event_lock(ddb_table, pk, run_id=run_id)
+                return _json_response(404, {"error": "Rule not found"})
+            raise
+
+        sfn = boto3.client("stepfunctions")
+        sfn.start_execution(
+            stateMachineArn=os.environ["STATE_MACHINE_ARN"],
+            name=run_id,
+            input=json.dumps(
+                {
+                    "eventId": event_id,
+                    "runId": run_id,
+                    "seed": 42,
+                    "pendingRuleIds": [rule_id],
+                }
+            ),
+        )
+    except Exception:
+        finalize_pending_rules(ddb_table, pk, run_id, commit=False)
+        release_event_lock(ddb_table, pk, run_id=run_id)
+        raise
+
+    return _json_response(
+        202,
+        {"eventId": event_id, "runId": run_id, "executionId": run_id, "deletingRuleId": rule_id},
+    )
 
 
 def _handle_get_solve_status(event_id: str, run_id: str) -> dict[str, Any]:
@@ -203,7 +541,10 @@ def _handle_get_overview(event_id: str) -> dict[str, Any]:
         for i in items
         if str(i["SK"]).startswith("UNIT#")
     ]
-    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+    rules = select_rules_for_run(
+        [i for i in items if str(i["SK"]).startswith("RULE#")],
+        None,
+    )
 
     if not tables and not units:
         return _json_response(404, {"error": f"Event '{event_id}' not found"})
@@ -269,17 +610,35 @@ def _handle_add_unit(event_id: str, raw_body: str) -> dict[str, Any]:
 
     ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     pk = f"EVENT#{event_id}"
+    lock_id = f"unit-{uuid.uuid4().hex[:12]}"
+    if not _acquire_event_lock(ddb_table, pk, lock_id):
+        return _json_response(409, {"error": "Another change is running"})
+
     sk = f"UNIT#{unit_id}"
     try:
-        ddb_table.put_item(
-            Item=to_ddb({"PK": pk, "SK": sk, "data": unit_data}),
-            ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
-        )
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            existing = ddb_table.get_item(Key={"PK": pk, "SK": sk}).get("Item", {})
-            return _json_response(200, {"eventId": event_id, "unit": _strip_code(from_ddb(existing.get("data", unit_data)))})
-        raise
+        items = _query_event_items(ddb_table, pk)
+        existing_units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+        existing_same_sk = next((i for i in items if i["SK"] == sk), None)
+        if existing_same_sk is None and any(
+            str(u.get("label", "")).strip().lower() == label.lower() for u in existing_units
+        ):
+            return _json_response(409, {"error": f"A family named '{label}' already exists"})
+
+        try:
+            ddb_table.put_item(
+                Item=to_ddb({"PK": pk, "SK": sk, "data": unit_data}),
+                ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                existing = ddb_table.get_item(Key={"PK": pk, "SK": sk}).get("Item", {})
+                return _json_response(
+                    200,
+                    {"eventId": event_id, "unit": _strip_code(from_ddb(existing.get("data", unit_data)))},
+                )
+            raise
+    finally:
+        release_event_lock(ddb_table, pk, run_id=lock_id)
 
     return _json_response(201, {"eventId": event_id, "unit": _strip_code(unit_data)})
 
@@ -287,35 +646,112 @@ def _handle_add_unit(event_id: str, raw_body: str) -> dict[str, Any]:
 def _handle_delete_unit(event_id: str, unit_id: str) -> dict[str, Any]:
     import boto3
     from botocore.exceptions import ClientError
+    from core.models import Event, Plan
+    from core.verifier import verify_plan
 
     if not unit_id.startswith(("U_LATE_", "U_FILL_")):
         return _json_response(400, {"error": "Only U_LATE_ or U_FILL_ units may be deleted"})
 
     ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
     pk = f"EVENT#{event_id}"
+    lock_id = f"delunit-{uuid.uuid4().hex[:12]}"
+    if not _acquire_event_lock(ddb_table, pk, lock_id):
+        return _json_response(409, {"error": "Another change is running"})
+
     sk = f"UNIT#{unit_id}"
     try:
-        ddb_table.delete_item(
-            Key={"PK": pk, "SK": sk},
-            ConditionExpression="attribute_exists(PK) AND attribute_exists(SK)",
-        )
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            return _json_response(404, {"error": "Unit not found"})
-        raise
+        try:
+            ddb_table.delete_item(
+                Key={"PK": pk, "SK": sk},
+                ConditionExpression="attribute_exists(PK) AND attribute_exists(SK)",
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return _json_response(404, {"error": "Unit not found"})
+            raise
 
-    return _json_response(200, {"eventId": event_id, "deleted": unit_id})
+        items = _query_event_items(ddb_table, pk)
+        tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+        remaining_units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+        all_rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+        deleted_rule_ids = {
+            r["id"] for r in all_rules if unit_id in [str(u) for u in r.get("unit_ids", [])]
+        }
+        for rid in deleted_rule_ids:
+            ddb_table.delete_item(Key={"PK": pk, "SK": f"RULE#{rid}"})
+
+        remaining_rules = [r for r in all_rules if r["id"] not in deleted_rule_ids]
+        plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
+        new_version = None
+        if plan_items:
+            latest_item = max(plan_items, key=lambda it: int(it["version"]))
+            latest_data = from_ddb(latest_item.get("data", {}))
+            if latest_data.get("assignments") and any(
+                str(pair[0]) == unit_id for pair in latest_data["assignments"]
+            ):
+                prev_plan = Plan.from_dict(latest_data)
+                next_version = int(latest_item["version"]) + 1
+                filtered_assignments = [(u, t) for u, t in prev_plan.assignments if u != unit_id]
+                new_plan = Plan(
+                    version=next_version,
+                    assignments=filtered_assignments,
+                    moved=[],
+                    stats=dict(prev_plan.stats),
+                )
+                event_obj = Event.from_dict(
+                    {"id": event_id, "tables": tables, "units": remaining_units, "rules": remaining_rules}
+                )
+                violations = verify_plan(event_obj, new_plan, previous_plan=prev_plan)
+                if violations:
+                    return _json_response(
+                        400, {"error": f"Unit removal failed verification: {violations[0].message}"}
+                    )
+                ddb_table.put_item(
+                    Item=to_ddb(
+                        {
+                            "PK": pk,
+                            "SK": f"PLAN#{next_version:06d}",
+                            "version": next_version,
+                            "data": new_plan.to_dict(),
+                        }
+                    ),
+                    ConditionExpression="attribute_not_exists(PK) AND attribute_not_exists(SK)",
+                )
+                new_version = next_version
+    finally:
+        release_event_lock(ddb_table, pk, run_id=lock_id)
+
+    return _json_response(
+        200,
+        {
+            "eventId": event_id,
+            "deleted": unit_id,
+            "deletedRules": sorted(deleted_rule_ids),
+            "version": new_version,
+        },
+    )
 
 
 def _handle_demo_fill(event_id: str) -> dict[str, Any]:
-    """Add pinned U_FILL_ units + R_FILL_ fixed_table rules so a late family of 6 forces >=2 real moves."""
     import boto3
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    lock_id = f"demofill-{uuid.uuid4().hex[:12]}"
+    if not _acquire_event_lock(ddb_table, pk, lock_id):
+        return _json_response(409, {"error": "Another change is running"})
+    try:
+        return _handle_demo_fill_inner(event_id, ddb_table, pk)
+    finally:
+        release_event_lock(ddb_table, pk, run_id=lock_id)
+
+
+def _handle_demo_fill_inner(event_id: str, ddb_table: Any, pk: str) -> dict[str, Any]:
+    """Add pinned U_FILL_ units + R_FILL_ fixed_table rules so a late family of 6 forces >=2 real moves."""
     from boto3.dynamodb.conditions import Key
     from core.models import Event, Plan
     from core.verifier import verify_plan
 
-    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
-    pk = f"EVENT#{event_id}"
     items: list[dict[str, Any]] = []
     kwargs: dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(pk)}
     while True:
@@ -327,7 +763,10 @@ def _handle_demo_fill(event_id: str) -> dict[str, Any]:
 
     tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
     units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
-    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+    rules = select_rules_for_run(
+        [i for i in items if str(i["SK"]).startswith("RULE#")],
+        None,
+    )
     if not tables:
         return _json_response(404, {"error": f"Event '{event_id}' not found"})
 
@@ -496,14 +935,25 @@ def _handle_demo_fill(event_id: str) -> dict[str, Any]:
 
 
 def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
-    """Remove all U_FILL_ units and R_FILL_ rules, saving a verified plan version without them."""
     import boto3
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    lock_id = f"delfill-{uuid.uuid4().hex[:12]}"
+    if not _acquire_event_lock(ddb_table, pk, lock_id):
+        return _json_response(409, {"error": "Another change is running"})
+    try:
+        return _handle_delete_demo_fill_inner(event_id, ddb_table, pk)
+    finally:
+        release_event_lock(ddb_table, pk, run_id=lock_id)
+
+
+def _handle_delete_demo_fill_inner(event_id: str, ddb_table: Any, pk: str) -> dict[str, Any]:
+    """Remove all U_FILL_ units and R_FILL_ rules, saving a verified plan version without them."""
     from boto3.dynamodb.conditions import Key
     from core.models import Event, Plan
     from core.verifier import verify_plan
 
-    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
-    pk = f"EVENT#{event_id}"
     items: list[dict[str, Any]] = []
     kwargs: dict[str, Any] = {"KeyConditionExpression": Key("PK").eq(pk)}
     while True:
@@ -517,7 +967,12 @@ def _handle_delete_demo_fill(event_id: str) -> dict[str, Any]:
     all_units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
     all_rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
     filler_ids = {u["id"] for u in all_units if str(u["id"]).startswith("U_FILL_")}
-    filler_rule_ids = {r["id"] for r in all_rules if str(r["id"]).startswith("R_FILL_")}
+    filler_rule_ids = {
+        r["id"]
+        for r in all_rules
+        if str(r["id"]).startswith("R_FILL_")
+        or any(str(uid) in filler_ids for uid in r.get("unit_ids", []))
+    }
 
     with ddb_table.batch_writer() as batch:
         for uid in filler_ids:
@@ -589,6 +1044,13 @@ def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     unit_id = path_params.get("unitId")
     if method == "DELETE" and unit_id:
         return _handle_delete_unit(event_id, unit_id)
+
+    if method == "POST" and path.endswith("/rules"):
+        return _handle_add_rule(event_id, event.get("body") or "")
+
+    rule_id = path_params.get("ruleId")
+    if method == "DELETE" and rule_id:
+        return _handle_delete_rule(event_id, rule_id)
 
     if method == "POST" and path.endswith("/demo-fill"):
         return _handle_demo_fill(event_id)

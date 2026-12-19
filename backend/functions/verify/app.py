@@ -6,7 +6,7 @@ from typing import Any
 import boto3
 from boto3.dynamodb.conditions import Key
 
-from core.ddb import from_ddb
+from core.ddb import from_ddb, select_rules_for_run
 from core.models import Event, Plan
 from core.verifier import verify_plan
 
@@ -31,7 +31,8 @@ def lambda_handler(payload: dict[str, Any], context: object) -> dict[str, Any]:
 
     tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
     units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
-    rules = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("RULE#")]
+    rule_items = [i for i in items if str(i["SK"]).startswith("RULE#")]
+    rules = select_rules_for_run(rule_items, run_id)
     event = Event.from_dict({"id": event_id, "tables": tables, "units": units, "rules": rules})
 
     run_resp = _DDB_TABLE.get_item(Key={"PK": pk, "SK": f"RUN#{run_id}"})

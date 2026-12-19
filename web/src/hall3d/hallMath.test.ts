@@ -10,6 +10,7 @@ import {
   nearestHeater,
   rulesAffectingTable,
   searchFamilies,
+  searchUnitsForRule,
   seatPosition,
   tableDisplayLabel,
 } from "./hallMath.ts";
@@ -200,5 +201,10 @@ test("searchFamilies ranks whole-word, prefix, then substring, handles duplicate
   // Over 40 chars is capped cleanly
   const longQuery = "Patel" + "x".repeat(50);
   assert.deepEqual(searchFamilies(longQuery, units, assignments, tables), []);
+
+  // searchUnitsForRule returns unitId for rule-building without leaking codes
+  const picks = searchUnitsForRule("patel", units, assignments, tables);
+  assert.equal(picks[0].unitId, "U5");
+  assert.equal("code" in picks[0], false);
 });
 

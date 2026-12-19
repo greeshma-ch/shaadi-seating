@@ -111,25 +111,24 @@ export interface FamilySearchResult {
   tableLabel: string;
 }
 
-/**
- * Search seated families by label (plain text, case-insensitive, capped at 40 chars).
- * Ranks whole-word matches first, then word/label prefixes, then substrings.
- * Returns only label, size, and table identifiers — never guest codes or private fields.
- */
-export function searchFamilies(
+export interface RuleUnitPick extends FamilySearchResult {
+  unitId: string;
+}
+
+function rankFamilyMatches(
   query: string,
   units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
   assignments: ReadonlyArray<[string, string]>,
   tables: ReadonlyArray<Pick<Table, "id" | "label">>,
   limit = 8
-): FamilySearchResult[] {
+): RuleUnitPick[] {
   const q = query.trim().slice(0, 40).toLowerCase();
   if (!q) return [];
 
   const tableById = new Map(tables.map((t) => [t.id, t]));
   const tableIdByUnit = new Map(assignments.map(([uid, tid]) => [uid, tid]));
 
-  const ranked: Array<{ rank: number; result: FamilySearchResult }> = [];
+  const ranked: Array<{ rank: number; result: RuleUnitPick }> = [];
   for (const unit of units) {
     const tid = tableIdByUnit.get(unit.id);
     if (!tid) continue;
@@ -154,6 +153,7 @@ export function searchFamilies(
     ranked.push({
       rank,
       result: {
+        unitId: unit.id,
         label: unit.label,
         size: unit.size,
         tableId: table.id,
@@ -175,5 +175,33 @@ export function searchFamilies(
   });
 
   return ranked.slice(0, limit).map((item) => item.result);
+}
+
+/**
+ * Search seated families by label (plain text, case-insensitive, capped at 40 chars).
+ * Ranks exact, whole-word, prefix, then substring matches.
+ * Returns only label, size, and table identifiers — never guest codes or private fields.
+ */
+export function searchFamilies(
+  query: string,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  assignments: ReadonlyArray<[string, string]>,
+  tables: ReadonlyArray<Pick<Table, "id" | "label">>,
+  limit = 8
+): FamilySearchResult[] {
+  return rankFamilyMatches(query, units, assignments, tables, limit).map(
+    ({ label, size, tableId, tableLabel }) => ({ label, size, tableId, tableLabel })
+  );
+}
+
+/** Search seated families for planner rule-building (includes internal `unitId`). */
+export function searchUnitsForRule(
+  query: string,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  assignments: ReadonlyArray<[string, string]>,
+  tables: ReadonlyArray<Pick<Table, "id" | "label">>,
+  limit = 8
+): RuleUnitPick[] {
+  return rankFamilyMatches(query, units, assignments, tables, limit);
 }
 

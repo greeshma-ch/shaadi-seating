@@ -32,7 +32,11 @@ export async function fetchOverview(eventId: string, passcode: string): Promise<
   return (await resp.json()) as EventOverview;
 }
 
-export async function startSolve(eventId: string, passcode: string): Promise<{ runId: string }> {
+export async function startSolve(
+  eventId: string,
+  passcode: string,
+  apartRules?: Array<{ unitIdA: string; unitIdB: string; hard: boolean }>
+): Promise<{ runId: string }> {
   const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/solve`;
   const resp = await fetch(url, {
     method: "POST",
@@ -40,7 +44,10 @@ export async function startSolve(eventId: string, passcode: string): Promise<{ r
       "Content-Type": "application/json",
       "X-Planner-Passcode": passcode,
     },
-    body: JSON.stringify({ seed: 42 }),
+    body: JSON.stringify({
+      seed: 42,
+      ...(apartRules && apartRules.length > 0 ? { apartRules } : {}),
+    }),
   });
   if (resp.status === 401) {
     throw new UnauthorizedError();
@@ -48,6 +55,52 @@ export async function startSolve(eventId: string, passcode: string): Promise<{ r
   if (!resp.ok) {
     const data = (await resp.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error ?? `Could not start solve (${resp.status})`);
+  }
+  return (await resp.json()) as { runId: string };
+}
+
+export async function createRuleAndSolve(
+  eventId: string,
+  passcode: string,
+  payload: {
+    type: "apart" | "together" | "near";
+    unit_ids: [string, string];
+    hard: boolean;
+    max_distance_m?: number;
+    note?: string;
+  }
+): Promise<{ runId: string; rule: Rule }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/rules`;
+  const resp = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Planner-Passcode": passcode,
+    },
+    body: JSON.stringify({ ...payload, seed: 42 }),
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not add rule (${resp.status})`);
+  }
+  return (await resp.json()) as { runId: string; rule: Rule };
+}
+
+export async function deleteRuleAndSolve(
+  eventId: string,
+  passcode: string,
+  ruleId: string
+): Promise<{ runId: string }> {
+  const url = `${requireApiUrl()}/events/${encodeURIComponent(eventId)}/rules/${encodeURIComponent(ruleId)}`;
+  const resp = await fetch(url, {
+    method: "DELETE",
+    headers: { "X-Planner-Passcode": passcode },
+  });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) {
+    const data = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Could not remove rule (${resp.status})`);
   }
   return (await resp.json()) as { runId: string };
 }
@@ -153,21 +206,21 @@ export function formatConflictPlainEnglish(
     const [, ruleId, ruleType] = ruleMatch;
     const rule = rules.find((r) => r.id === ruleId);
     const unitNames = rule
-      ? rule.unit_ids.map((uid) => units.find((u) => u.id === uid)?.label ?? uid).join(" & ")
-      : ruleId;
+      ? rule.unit_ids.map((uid) => units.find((u) => u.id === uid)?.label ?? "Selected family").join(" & ")
+      : "Two families";
     switch (ruleType) {
       case "apart":
-        return `Keep apart rule (${ruleId}): ${unitNames} cannot share a table.`;
+        return `Keep apart rule: ${unitNames} cannot share a table.`;
       case "together":
-        return `Seat together rule (${ruleId}): ${unitNames} must be at the same table.`;
+        return `Seat together rule: ${unitNames} must be at the same table.`;
       case "fixed_table":
-        return `Pinned table rule (${ruleId}): ${unitNames} must sit at ${rule?.table_id ?? "assigned table"}.`;
+        return `Pinned table rule: ${unitNames} must stay at their assigned table.`;
       case "avoid_draught":
-        return `Avoid draught rule (${ruleId}): ${unitNames} cannot sit at a draughty table.`;
+        return `Avoid draught rule: ${unitNames} cannot sit at a draughty table.`;
       case "near":
-        return `Sit nearby rule (${ruleId}): ${unitNames} must be within ${rule?.max_distance_m ?? "?"} m.`;
+        return `Sit nearby rule: ${unitNames} must be within ${rule?.max_distance_m ?? "?"} m.`;
       default:
-        return `Rule ${ruleId} (${ruleType}) conflicts with other constraints.`;
+        return `A ${ruleType} rule for ${unitNames} conflicts with other constraints.`;
     }
   }
   return conflict;
