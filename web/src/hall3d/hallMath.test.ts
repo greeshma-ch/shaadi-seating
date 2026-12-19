@@ -5,6 +5,7 @@ import { VENUE_FIXTURES } from "../map/venueFixtures.ts";
 import {
   compareTableLabels,
   distanceToMandap,
+  formatRuleSummary,
   formatWheelchairSpots,
   isTableDimmed,
   nearestHeater,
@@ -56,7 +57,7 @@ test("rulesAffectingTable returns only rules touching units at that table", () =
       { id: "U2", label: "Mehta Party", size: 2, needs: [], side: "groom", status: "expected" },
     ]
   );
-  assert.deepEqual(out, ["Hard apart: Kapoor Party & Mehta Party"]);
+  assert.deepEqual(out, ["Kapoor Party: Must sit apart from Mehta Party (now at Table T02)"]);
 });
 
 test("no table or its chairs overlap any aisle band in sampleEvent", () => {
@@ -206,5 +207,51 @@ test("searchFamilies ranks whole-word, prefix, then substring, handles duplicate
   const picks = searchUnitsForRule("patel", units, assignments, tables);
   assert.equal(picks[0].unitId, "U5");
   assert.equal("code" in picks[0], false);
+});
+
+test("rulesAffectingTable and formatRuleSummary use plain English, Must/Prefers, now-at table, and conflict flag", () => {
+  const tables = [
+    { id: "T01", label: "B4" },
+    { id: "T02", label: "C2" },
+  ];
+  const units = [
+    { id: "U_A", label: "Patel", size: 4, needs: [], side: "bride", status: "expected" as const },
+    { id: "U_B", label: "Sharma", size: 3, needs: [], side: "groom", status: "expected" as const },
+    { id: "U_C", label: "Mehta", size: 2, needs: ["elderly" as const], side: "bride", status: "expected" as const },
+  ];
+  const assignments: Array<[string, string]> = [
+    ["U_A", "T01"],
+    ["U_B", "T02"],
+    ["U_C", "T01"],
+  ];
+
+  const rules = [
+    { id: "R1", type: "apart" as const, unit_ids: ["U_A", "U_B"], hard: true },
+    { id: "R2", type: "apart" as const, unit_ids: ["U_A", "U_C"], hard: false },
+    { id: "R3", type: "together" as const, unit_ids: ["U_A", "U_B"], hard: false },
+    { id: "R4", type: "near" as const, unit_ids: ["U_A", "U_B"], hard: true, max_distance_m: 6 },
+    { id: "R5", type: "fixed_table" as const, unit_ids: ["U_A"], hard: true, table_id: "T01" },
+    { id: "R6", type: "avoid_draught" as const, unit_ids: ["U_C"], hard: true },
+  ];
+
+  const tableLines = rulesAffectingTable("T01", rules, assignments, units, tables);
+  // Patel (U_A) and Mehta (U_C) are at T01
+  assert.ok(tableLines.some((l) => l === "Patel: Must sit apart from Sharma (now at Table C2)"));
+  assert.ok(tableLines.some((l) => l === "Patel: Prefers to sit apart from Mehta Conflict: both are seated here"));
+  assert.ok(tableLines.some((l) => l === "Patel: Prefers to sit with Sharma (now at Table C2)"));
+  assert.ok(tableLines.some((l) => l === "Patel: Must be near Sharma (within 6 m) (now at Table C2)"));
+  assert.ok(tableLines.some((l) => l === "Patel: Must · Reserved at this table"));
+  assert.ok(tableLines.some((l) => l === "Mehta: Must · Kept away from draughty tables"));
+
+  // Check formatRuleSummary and verify no unit IDs or snake_case type names appear anywhere
+  const allTexts = [
+    ...tableLines,
+    ...rules.map((r) => formatRuleSummary(r, units, assignments, tables)),
+  ];
+  for (const text of allTexts) {
+    assert.equal(/U_A|U_B|U_C/.test(text), false, `Unit ID leaked in: ${text}`);
+    assert.equal(/fixed_table|avoid_draught|max_distance_m/.test(text), false, `snake_case leaked in: ${text}`);
+    assert.ok(text.includes("Must") || text.includes("Prefers"), `Missing Must/Prefers marker in: ${text}`);
+  }
 });
 

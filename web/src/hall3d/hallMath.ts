@@ -50,28 +50,118 @@ export function seatPosition(
   };
 }
 
+function formatRuleFromViewpoint(
+  rule: Rule,
+  subjectId: string,
+  unitById: Map<string, Pick<Unit, "id" | "label">>,
+  assignmentByUnit: Map<string, string>,
+  tableLabelById: Map<string, string>,
+  subjectTableId?: string
+): string {
+  const isHard = Boolean(rule.hard);
+  const otherIds = rule.unit_ids.filter((uid) => uid !== subjectId);
+  const otherNames = otherIds
+    .map((uid) => unitById.get(uid)?.label ?? "another family")
+    .join(" & ");
+
+  let core: string;
+  switch (rule.type) {
+    case "apart":
+      core = `${isHard ? "Must sit apart from" : "Prefers to sit apart from"} ${otherNames}`;
+      break;
+    case "together":
+      core = `${isHard ? "Must sit with" : "Prefers to sit with"} ${otherNames}`;
+      break;
+    case "near":
+      core = `${isHard ? "Must be near" : "Prefers to be near"} ${otherNames} (within ${rule.max_distance_m ?? "?"} m)`;
+      break;
+    case "fixed_table":
+      core = `${isHard ? "Must" : "Prefers"} · Reserved at this table`;
+      break;
+    case "avoid_draught":
+      core = `${isHard ? "Must" : "Prefers"} · Kept away from draughty tables`;
+      break;
+    default:
+      core = `${isHard ? "Must" : "Prefers"} · Seating constraint with ${otherNames}`;
+  }
+
+  if (rule.type === "apart" || rule.type === "together" || rule.type === "near") {
+    const notes: string[] = [];
+    for (const oid of otherIds) {
+      const otherTid = assignmentByUnit.get(oid);
+      if (subjectTableId && otherTid && otherTid === subjectTableId && rule.type === "apart") {
+        notes.push("Conflict: both are seated here");
+      } else if (otherTid && (!subjectTableId || otherTid !== subjectTableId)) {
+        const lbl = tableLabelById.get(otherTid) ?? otherTid;
+        notes.push(`(now at Table ${lbl})`);
+      }
+    }
+    if (notes.length > 0) {
+      core = `${core} ${notes.join(" ")}`;
+    }
+  }
+
+  return core;
+}
+
+/** Shared plain-English rule summary for Rules panel and infeasible conflict messages. */
+export function formatRuleSummary(
+  rule: Rule,
+  units: ReadonlyArray<Pick<Unit, "id" | "label">>,
+  assignments: ReadonlyArray<[string, string]> = [],
+  tables: ReadonlyArray<Pick<Table, "id" | "label">> = []
+): string {
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const assignmentByUnit = new Map(assignments);
+  const tableLabelById = new Map(tables.map((t) => [t.id, tableDisplayLabel(t)]));
+
+  const subjectId = rule.unit_ids[0] ?? "";
+  const subjectName = unitById.get(subjectId)?.label ?? "Family";
+  const subjectTid = assignmentByUnit.get(subjectId);
+  const subjectWhere = subjectTid ? ` (Table ${tableLabelById.get(subjectTid) ?? subjectTid})` : "";
+  const text = formatRuleFromViewpoint(
+    rule,
+    subjectId,
+    unitById,
+    assignmentByUnit,
+    tableLabelById,
+    subjectTid
+  );
+  return `${subjectName}${subjectWhere}: ${text}`;
+}
+
 export function rulesAffectingTable(
   tableId: string,
   rules: Rule[],
   assignments: Array<[string, string]>,
-  units: Unit[]
+  units: Unit[],
+  tables: ReadonlyArray<Pick<Table, "id" | "label">> = []
 ): string[] {
   const unitById = new Map(units.map((u) => [u.id, u]));
-  const unitsAtTable = new Set(
-    assignments.filter(([, tid]) => tid === tableId).map(([uid]) => uid)
-  );
+  const assignmentByUnit = new Map(assignments);
+  const tableLabelById = new Map(tables.map((t) => [t.id, tableDisplayLabel(t)]));
+  const seatedUnits = assignments
+    .filter(([, tid]) => tid === tableId)
+    .map(([uid]) => unitById.get(uid))
+    .filter((u): u is Unit => Boolean(u));
 
   const descriptions: string[] = [];
-  for (const rule of rules) {
-    const touchesSeatedUnit = rule.unit_ids.some((uid) => unitsAtTable.has(uid));
-    const isFixedHere = rule.type === "fixed_table" && rule.table_id === tableId;
-    if (!touchesSeatedUnit && !isFixedHere) continue;
+  for (const unit of seatedUnits) {
+    for (const rule of rules) {
+      const touchesUnit = rule.unit_ids.includes(unit.id);
+      const isFixedHere = rule.type === "fixed_table" && rule.table_id === tableId && touchesUnit;
+      if (!touchesUnit && !isFixedHere) continue;
 
-    const names = rule.unit_ids
-      .map((uid) => unitById.get(uid)?.label ?? uid)
-      .join(" & ");
-    const tag = rule.hard ? "Hard" : "Soft";
-    descriptions.push(`${tag} ${rule.type}: ${names}`);
+      const text = formatRuleFromViewpoint(
+        rule,
+        unit.id,
+        unitById,
+        assignmentByUnit,
+        tableLabelById,
+        tableId
+      );
+      descriptions.push(`${unit.label}: ${text}`);
+    }
   }
   return descriptions;
 }

@@ -527,7 +527,7 @@ export default function Hall3DView({
   const mandapDist = selectedTable ? distanceToMandap(selectedTable) : 0;
   const heaterInfo = selectedTable ? nearestHeater(selectedTable) : null;
   const tableRules = selectedTable
-    ? rulesAffectingTable(selectedTable.id, rules, assignments, units)
+    ? rulesAffectingTable(selectedTable.id, rules, assignments, units, tables)
     : [];
 
   const movedFromSet = useMemo(() => new Set(movedDetails.map((m) => m.fromTable)), [movedDetails]);

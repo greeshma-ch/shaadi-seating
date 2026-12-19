@@ -1,4 +1,5 @@
-import type { EventOverview, Rule, SolveStatusResponse, Unit } from "./types";
+import { formatRuleSummary } from "../hall3d/hallMath";
+import type { EventOverview, Rule, SolveStatusResponse, Table, Unit } from "./types";
 
 const RAW_API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
 export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
@@ -187,7 +188,9 @@ export async function removeDemoFiller(eventId: string, passcode: string): Promi
 export function formatConflictPlainEnglish(
   conflict: string,
   rules: Rule[],
-  units: Unit[]
+  units: Unit[],
+  assignments: Array<[string, string]> = [],
+  tables: Table[] = []
 ): string {
   if (conflict.startsWith("builtin:capacity")) {
     return "Total guest seats exceed available table capacity.";
@@ -203,25 +206,12 @@ export function formatConflictPlainEnglish(
   }
   const ruleMatch = /^rule:([^\s]+)\s+\(([^)]+)\)$/.exec(conflict);
   if (ruleMatch) {
-    const [, ruleId, ruleType] = ruleMatch;
+    const [, ruleId] = ruleMatch;
     const rule = rules.find((r) => r.id === ruleId);
-    const unitNames = rule
-      ? rule.unit_ids.map((uid) => units.find((u) => u.id === uid)?.label ?? "Selected family").join(" & ")
-      : "Two families";
-    switch (ruleType) {
-      case "apart":
-        return `Keep apart rule: ${unitNames} cannot share a table.`;
-      case "together":
-        return `Seat together rule: ${unitNames} must be at the same table.`;
-      case "fixed_table":
-        return `Pinned table rule: ${unitNames} must stay at their assigned table.`;
-      case "avoid_draught":
-        return `Avoid draught rule: ${unitNames} cannot sit at a draughty table.`;
-      case "near":
-        return `Sit nearby rule: ${unitNames} must be within ${rule?.max_distance_m ?? "?"} m.`;
-      default:
-        return `A ${ruleType} rule for ${unitNames} conflicts with other constraints.`;
+    if (rule) {
+      return formatRuleSummary(rule, units, assignments, tables);
     }
+    return "A seating rule conflicts with other constraints.";
   }
   return conflict;
 }

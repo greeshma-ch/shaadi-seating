@@ -1,6 +1,8 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
 import {
+  formatRuleSummary,
+  rulesAffectingTable,
   searchFamilies,
   searchUnitsForRule,
   type FamilySearchResult,
@@ -22,7 +24,7 @@ import {
   startSolve,
   UnauthorizedError,
 } from "./api";
-import type { EventOverview, Rule, SolveStatusResponse, Unit } from "./types";
+import type { EventOverview, SolveStatusResponse, Unit } from "./types";
 
 function nextLateFamilyLabel(units: ReadonlyArray<Pick<Unit, "id" | "label">>): string {
   const existing = new Set(units.map((u) => u.label.trim().toLowerCase()));
@@ -31,37 +33,6 @@ function nextLateFamilyLabel(units: ReadonlyArray<Pick<Unit, "id" | "label">>): 
     n += 1;
   }
   return `Late family ${n}`;
-}
-
-function formatRulePlainEnglish(
-  rule: Rule,
-  unitById: Map<string, Unit>,
-  assignmentByUnit: Map<string, string>,
-  tblLabel: (tid: string) => string
-): string {
-  const names = rule.unit_ids.map((uid) => unitById.get(uid)?.label ?? "Family");
-  const pairText = names.join(" & ");
-  const tableLabels = rule.unit_ids
-    .map((uid) => {
-      const tid = assignmentByUnit.get(uid);
-      return tid ? `Table ${tblLabel(tid)}` : "Unseated";
-    })
-    .join(" · ");
-  const strength = rule.hard ? "Hard" : "Soft";
-  switch (rule.type) {
-    case "apart":
-      return `${strength}: Keep ${pairText} apart (${tableLabels})`;
-    case "together":
-      return `${strength}: Seat ${pairText} together (${tableLabels})`;
-    case "near":
-      return `${strength}: Seat ${pairText} within ${rule.max_distance_m ?? "?"} m (${tableLabels})`;
-    case "avoid_draught":
-      return `${strength}: Keep ${pairText} away from draught (${tableLabels})`;
-    case "fixed_table":
-      return `${strength}: Pin ${pairText} to Table ${tblLabel(rule.table_id ?? "")}`;
-    default:
-      return `${strength} ${rule.type}: ${pairText}`;
-  }
 }
 
 function RuleFamilyPicker({
@@ -480,6 +451,31 @@ export function PlannerPage() {
     }
   }
 
+  async function handleRemoveAllLateFamilies() {
+    if (!passcode || solving || demoBusy) return;
+    const lateIds = overview.units.filter((u) => u.id.startsWith("U_LATE_")).map((u) => u.id);
+    if (lateIds.length === 0) return;
+    setSolving(true);
+    setSolveError(null);
+    setSolveResult(null);
+    try {
+      for (const uid of lateIds) {
+        await deleteUnit(overview.eventId, passcode, uid);
+      }
+      setLastAddedUnitId(null);
+      await runSolveAndPoll(passcode);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not remove late families");
+      }
+    } finally {
+      setSolving(false);
+    }
+  }
+
   async function handleToggleDemoFiller() {
     if (!passcode || demoBusy || solving) return;
     setDemoBusy(true);
@@ -648,18 +644,30 @@ export function PlannerPage() {
           <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE2D0] pb-3">
               <h2 className="font-serif text-base font-bold text-[#5C162E]">Add late family</h2>
-              <button
-                type="button"
-                onClick={handleToggleDemoFiller}
-                disabled={demoBusy || solving}
-                className="min-h-[44px] rounded-lg border border-[#8A5A44]/40 bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E] hover:bg-[#EFE2D0] disabled:opacity-60"
-              >
-                {demoBusy
-                  ? "Updating…"
-                  : hasDemoFiller
-                  ? "Remove demo filler"
-                  : "Demo: no free table"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {overview.units.some((u) => u.id.startsWith("U_LATE_")) && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAllLateFamilies}
+                    disabled={demoBusy || solving}
+                    className="min-h-[44px] rounded-lg border border-[#8B1E24]/40 bg-[#FDF2F2] px-3 text-xs font-semibold text-[#8B1E24] hover:bg-[#FADBD8] disabled:opacity-60"
+                  >
+                    Remove all late families
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleDemoFiller}
+                  disabled={demoBusy || solving}
+                  className="min-h-[44px] rounded-lg border border-[#8A5A44]/40 bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E] hover:bg-[#EFE2D0] disabled:opacity-60"
+                >
+                  {demoBusy
+                    ? "Updating…"
+                    : hasDemoFiller
+                    ? "Remove demo filler"
+                    : "Demo: no free table"}
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleAddLateFamily} className="mt-3 flex flex-wrap items-end gap-3">
@@ -895,7 +903,7 @@ export function PlannerPage() {
                     >
                       <div className="space-y-0.5">
                         <p className="text-[#2E131B]">
-                          {formatRulePlainEnglish(r, unitMap, assignmentByUnit, tblLabel)}
+                          {formatRuleSummary(r, overview.units, assignments, overview.tables)}
                         </p>
                         {r.note && <p className="text-[11px] text-[#6E4942]">Note: {r.note}</p>}
                       </div>
@@ -1006,7 +1014,7 @@ export function PlannerPage() {
                 <ul className="list-disc space-y-1 pl-5 text-sm text-[#4A2C2A]">
                   {(solveResult.conflicts ?? []).map((c, idx) => (
                     <li key={idx}>
-                      {formatConflictPlainEnglish(c, overview.rules, overview.units)}
+                      {formatConflictPlainEnglish(c, overview.rules, overview.units, assignments, overview.tables)}
                     </li>
                   ))}
                 </ul>
@@ -1300,6 +1308,30 @@ export function PlannerPage() {
                 ))}
               </ul>
             )}
+
+            {(() => {
+              const tableRules = rulesAffectingTable(
+                selectedTable.id,
+                overview.rules,
+                assignments,
+                overview.units,
+                overview.tables
+              );
+              return (
+                <div className="mt-3 border-t border-[#EFE2D0] pt-3">
+                  <p className="text-xs font-semibold text-[#5C162E]">Rules at this table</p>
+                  {tableRules.length === 0 ? (
+                    <p className="mt-1 text-xs text-[#6E4942]">No special rules for these families.</p>
+                  ) : (
+                    <ul className="mt-1 space-y-1 text-xs text-[#2E131B]">
+                      {tableRules.map((desc, idx) => (
+                        <li key={idx}>{desc}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })()}
           </section>
         )}
       </main>
