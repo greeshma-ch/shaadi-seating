@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
+import { searchFamilies, type FamilySearchResult } from "../hall3d/hallMath";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 
 const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
@@ -59,6 +60,12 @@ export function PlannerPage() {
 
   const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
 
+  const [familyQuery, setFamilyQuery] = useState("");
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
+  const [selectedFamilyResult, setSelectedFamilyResult] = useState<FamilySearchResult | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ tableId: string; seq: number } | null>(null);
+
   const isUnlocked = passcode !== null;
   const hasDemoFiller = overview.units.some((u) => u.id.startsWith("U_FILL_"));
 
@@ -94,6 +101,11 @@ export function PlannerPage() {
 
   async function handleSwitchEvent(nextEventId: string) {
     setSelectedEventId(nextEventId);
+    setFamilyQuery("");
+    setSuggestionsOpen(false);
+    setActiveSuggestionIdx(-1);
+    setSelectedFamilyResult(null);
+    setFocusRequest(null);
     if (!passcode || solving) return;
     setSolveError(null);
     setSolveResult(null);
@@ -272,8 +284,39 @@ export function PlannerPage() {
 
   const movedDetails = solveResult?.runStatus === "saved" ? solveResult.movedDetails ?? [] : [];
   const addedUnits = solveResult?.runStatus === "saved" ? solveResult.addedUnits ?? [] : [];
+  const addedUnitIds = new Set(addedUnits.map((a) => a.unitId));
+  const assignmentByUnit = new Map(assignments);
+  const existingLateUnits =
+    solveResult?.runStatus === "saved"
+      ? overview.units
+          .filter((u) => u.id.startsWith("U_LATE_") && !addedUnitIds.has(u.id))
+          .map((u) => ({
+            unitId: u.id,
+            label: u.label,
+            size: u.size,
+            toTable: assignmentByUnit.get(u.id) ?? "",
+          }))
+          .filter((u) => u.toTable !== "")
+      : [];
   const movedFromTableIds = new Set(movedDetails.map((m) => m.fromTable));
   const movedToTableIds = new Set(movedDetails.map((m) => m.toTable));
+
+  const trimmedFamilyQuery = familyQuery.trim().slice(0, 40);
+  const familySuggestions = searchFamilies(
+    familyQuery,
+    overview.units,
+    assignments,
+    overview.tables
+  );
+
+  function selectFamilyResult(item: FamilySearchResult) {
+    setSelectedFamilyResult(item);
+    setFamilyQuery(item.label);
+    setSuggestionsOpen(false);
+    setActiveSuggestionIdx(-1);
+    setSelectedTableId(item.tableId);
+    setFocusRequest((prev) => ({ tableId: item.tableId, seq: (prev?.seq ?? 0) + 1 }));
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF5EE] text-[#2E131B]">
@@ -473,9 +516,30 @@ export function PlannerPage() {
                 {addedUnits.length > 0 && (
                   <p className="text-xs text-[#5C162E]">
                     Added:{" "}
-                    {addedUnits
-                      .map((a) => `${a.label} (${a.size} guests) → Table ${tblLabel(a.toTable)}`)
-                      .join(", ")}
+                    {addedUnits.map((a, idx) => (
+                      <span key={a.unitId}>
+                        {idx > 0 ? ", " : ""}
+                        {a.label} ({a.size} guests) → Table {tblLabel(a.toTable)}
+                        {tblLabel(a.toTable) !== a.toTable && (
+                          <span className="ml-1 text-[11px] text-[#8A5A44]">({a.toTable})</span>
+                        )}
+                      </span>
+                    ))}
+                  </p>
+                )}
+
+                {existingLateUnits.length > 0 && (
+                  <p className="text-xs text-[#5C162E]">
+                    Late family:{" "}
+                    {existingLateUnits.map((u, idx) => (
+                      <span key={u.unitId}>
+                        {idx > 0 ? ", " : ""}
+                        {u.label} ({u.size} guests) → Table {tblLabel(u.toTable)}
+                        {tblLabel(u.toTable) !== u.toTable && (
+                          <span className="ml-1 text-[11px] text-[#8A5A44]">({u.toTable})</span>
+                        )}
+                      </span>
+                    ))}
                   </p>
                 )}
 
@@ -533,6 +597,150 @@ export function PlannerPage() {
           </section>
         )}
 
+        {/* Find a family */}
+        <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="relative flex-1">
+              <label
+                htmlFor="find-family-input"
+                className="block text-xs font-semibold text-[#5C162E]"
+              >
+                Find a family
+              </label>
+              <div className="mt-1 flex gap-2">
+                <input
+                  id="find-family-input"
+                  type="text"
+                  maxLength={40}
+                  value={familyQuery}
+                  onChange={(e) => {
+                    setFamilyQuery(e.target.value);
+                    setSuggestionsOpen(true);
+                    setActiveSuggestionIdx(-1);
+                  }}
+                  onFocus={() => {
+                    if (trimmedFamilyQuery.length > 0) setSuggestionsOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSuggestionsOpen(true);
+                      if (familySuggestions.length > 0) {
+                        setActiveSuggestionIdx((prev) => (prev + 1) % familySuggestions.length);
+                      }
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSuggestionsOpen(true);
+                      if (familySuggestions.length > 0) {
+                        setActiveSuggestionIdx((prev) =>
+                          prev <= 0 ? familySuggestions.length - 1 : prev - 1
+                        );
+                      }
+                    } else if (e.key === "Enter") {
+                      if (suggestionsOpen && familySuggestions.length > 0) {
+                        e.preventDefault();
+                        const idx = activeSuggestionIdx >= 0 ? activeSuggestionIdx : 0;
+                        const match = familySuggestions[idx];
+                        if (match) selectFamilyResult(match);
+                      }
+                    } else if (e.key === "Escape") {
+                      setSuggestionsOpen(false);
+                      setActiveSuggestionIdx(-1);
+                    }
+                  }}
+                  placeholder="Type a family name…"
+                  role="combobox"
+                  aria-expanded={suggestionsOpen && trimmedFamilyQuery.length > 0}
+                  aria-controls="find-family-listbox"
+                  aria-activedescendant={
+                    activeSuggestionIdx >= 0 ? `family-opt-${activeSuggestionIdx}` : undefined
+                  }
+                  aria-autocomplete="list"
+                  className="min-h-[44px] w-full rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B] focus:border-[#5C162E] focus:outline-none"
+                />
+                {(familyQuery || selectedFamilyResult) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFamilyQuery("");
+                      setSuggestionsOpen(false);
+                      setActiveSuggestionIdx(-1);
+                      setSelectedFamilyResult(null);
+                    }}
+                    className="min-h-[44px] min-w-[44px] rounded-lg border border-[#D4BFA8] bg-[#FAF5EE] px-3 text-xs font-semibold text-[#5C162E]"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {suggestionsOpen && trimmedFamilyQuery.length > 0 && (
+                <div
+                  id="find-family-listbox"
+                  role="listbox"
+                  aria-label="Matching families"
+                  className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-[#D4BFA8] bg-white shadow-md"
+                >
+                  {familySuggestions.length === 0 ? (
+                    <p className="px-3 py-3 text-sm text-[#6E4942]">No family found</p>
+                  ) : (
+                    familySuggestions.map((item, idx) => (
+                      <button
+                        key={`${item.label}-${item.size}-${item.tableId}-${idx}`}
+                        id={`family-opt-${idx}`}
+                        type="button"
+                        role="option"
+                        aria-selected={idx === activeSuggestionIdx}
+                        onClick={() => selectFamilyResult(item)}
+                        className={`flex min-h-[44px] w-full items-center justify-between gap-2 border-b border-[#EFE2D0] px-3 py-2 text-left text-sm last:border-b-0 ${
+                          idx === activeSuggestionIdx
+                            ? "bg-[#EFE2D0] text-[#2E131B]"
+                            : "bg-white text-[#2E131B] hover:bg-[#FAF5EE]"
+                        }`}
+                      >
+                        <span>
+                          {item.label} ({item.size})
+                        </span>
+                        <span className="font-semibold text-[#5C162E]">
+                          Table {item.tableLabel}
+                          {item.tableLabel !== item.tableId && (
+                            <span className="ml-1 text-xs font-normal text-[#8A5A44]">
+                              ({item.tableId})
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div aria-live="polite" className="sr-only">
+            {trimmedFamilyQuery.length > 0
+              ? familySuggestions.length === 0
+                ? "No family found"
+                : `${familySuggestions.length} ${familySuggestions.length === 1 ? "family" : "families"} found`
+              : ""}
+          </div>
+
+          {selectedFamilyResult && (
+            <p
+              aria-live="polite"
+              className="mt-2.5 rounded-lg border border-[#D4AF37] bg-[#FAF5EE] px-3 py-2 text-sm font-medium text-[#5C162E]"
+            >
+              {selectedFamilyResult.label} ({selectedFamilyResult.size}) → Table{" "}
+              {selectedFamilyResult.tableLabel}
+              {selectedFamilyResult.tableLabel !== selectedFamilyResult.tableId && (
+                <span className="ml-1.5 text-xs font-normal text-[#8A5A44]">
+                  ({selectedFamilyResult.tableId})
+                </span>
+              )}
+            </p>
+          )}
+        </section>
+
         {/* View Mode Toggle (2D Map / 3D Hall) */}
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex rounded-xl border border-[#E2D0BA] bg-[#FFFBF5] p-1">
@@ -575,6 +783,7 @@ export function PlannerPage() {
               onSelectTable={setSelectedTableId}
               movedDetails={movedDetails}
               addedUnits={addedUnits}
+              focusRequest={focusRequest}
               onFallbackTo2D={() => setViewMode("2d")}
             />
           </Suspense>

@@ -33,6 +33,7 @@ export interface Hall3DViewProps {
   onSelectTable: (tableId: string) => void;
   movedDetails?: MoveDetail[];
   addedUnits?: AddedUnit[];
+  focusRequest?: { tableId: string; seq: number } | null;
   onFallbackTo2D: () => void;
 }
 
@@ -448,6 +449,7 @@ export default function Hall3DView({
   onSelectTable,
   movedDetails = [],
   addedUnits = [],
+  focusRequest = null,
 }: Hall3DViewProps) {
   const [seatMode, setSeatMode] = useState(false);
   const [bridesWalk, setBridesWalk] = useState(false);
@@ -471,6 +473,17 @@ export default function Hall3DView({
 
   const handleWalkEnd = useCallback(() => setBridesWalk(false), []);
   const handleUserInteract = useCallback(() => setAutoOrbit(false), []);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const target = tables.find((t) => t.id === focusRequest.tableId);
+    if (!target) return;
+    setBridesWalk(false);
+    setAutoOrbit(false);
+    setSeatIndex(0);
+    setSeatMode(true);
+    setSideFilter((prev) => (isTableDimmed(target.side, prev) ? "all" : prev));
+  }, [focusRequest, tables]);
 
   const unitMap = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
   const sortedTables = useMemo(() => [...tables].sort(compareTableLabels), [tables]);

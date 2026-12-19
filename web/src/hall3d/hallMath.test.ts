@@ -9,6 +9,7 @@ import {
   isTableDimmed,
   nearestHeater,
   rulesAffectingTable,
+  searchFamilies,
   seatPosition,
   tableDisplayLabel,
 } from "./hallMath.ts";
@@ -150,5 +151,54 @@ test("sampleEvent has 44 unique ordered A1-D11 labels and fallback uses id for e
   assert.equal(sorted[1], "A2");
   assert.equal(sorted[10], "A11");
   assert.equal(sorted[43], "D11");
+});
+
+test("searchFamilies ranks whole-word, prefix, then substring, handles duplicates, and returns only label, size, and table", () => {
+  const tables = [
+    { id: "T01", label: "B4" },
+    { id: "T02", label: "B3" },
+    { id: "T03", label: null },
+  ];
+  const units = [
+    { id: "U1", label: "Patel Family", size: 4, code: "SECRET1", side: "bride", needs: ["elderly"], status: "arrived" },
+    { id: "U2", label: "Patelstein", size: 2, code: "SECRET2", side: "groom", needs: [], status: "expected" },
+    { id: "U3", label: "Subpatel", size: 3, code: "SECRET3", side: "shared", needs: [], status: "expected" },
+    { id: "U4", label: "Patel", size: 5, code: "SECRET4", side: "bride", needs: [], status: "expected" },
+    { id: "U5", label: "Patel", size: 2, code: "SECRET5", side: "groom", needs: [], status: "expected" },
+  ];
+  const assignments: Array<[string, string]> = [
+    ["U1", "T02"],
+    ["U2", "T01"],
+    ["U3", "T03"],
+    ["U4", "T01"],
+    ["U5", "T02"],
+  ];
+
+  const results = searchFamilies("  patel  ", units, assignments, tables);
+  assert.equal(results.length, 5);
+  // Whole-word "Patel" (exact/word) comes before prefix "Patelstein", then substring "Grand Patel"
+  // "Patel" (B4, size 5) and "Patel" (B3, size 2) both appear and are sorted by tableLabel (B3 before B4)
+  assert.equal(results[0].label, "Patel");
+  assert.equal(results[0].tableLabel, "B3");
+  assert.equal(results[1].label, "Patel");
+  assert.equal(results[1].tableLabel, "B4");
+  assert.equal(results[2].label, "Patel Family");
+  assert.equal(results[3].label, "Patelstein");
+  assert.equal(results[4].label, "Subpatel");
+  assert.equal(results[4].tableLabel, "T03"); // fallback to ID when label is null
+
+  // Never returns anything other than label, size, tableId, tableLabel (no guest codes, needs, etc.)
+  for (const r of results) {
+    assert.deepEqual(Object.keys(r).sort(), ["label", "size", "tableId", "tableLabel"]);
+    assert.equal("code" in r, false);
+  }
+
+  // Regex metacharacters are treated as plain text
+  assert.deepEqual(searchFamilies(".*", units, assignments, tables), []);
+  // Empty / whitespace query returns []
+  assert.deepEqual(searchFamilies("   ", units, assignments, tables), []);
+  // Over 40 chars is capped cleanly
+  const longQuery = "Patel" + "x".repeat(50);
+  assert.deepEqual(searchFamilies(longQuery, units, assignments, tables), []);
 });
 

@@ -104,3 +104,76 @@ export function compareTableLabels(
   });
 }
 
+export interface FamilySearchResult {
+  label: string;
+  size: number;
+  tableId: string;
+  tableLabel: string;
+}
+
+/**
+ * Search seated families by label (plain text, case-insensitive, capped at 40 chars).
+ * Ranks whole-word matches first, then word/label prefixes, then substrings.
+ * Returns only label, size, and table identifiers — never guest codes or private fields.
+ */
+export function searchFamilies(
+  query: string,
+  units: ReadonlyArray<Pick<Unit, "id" | "label" | "size">>,
+  assignments: ReadonlyArray<[string, string]>,
+  tables: ReadonlyArray<Pick<Table, "id" | "label">>,
+  limit = 8
+): FamilySearchResult[] {
+  const q = query.trim().slice(0, 40).toLowerCase();
+  if (!q) return [];
+
+  const tableById = new Map(tables.map((t) => [t.id, t]));
+  const tableIdByUnit = new Map(assignments.map(([uid, tid]) => [uid, tid]));
+
+  const ranked: Array<{ rank: number; result: FamilySearchResult }> = [];
+  for (const unit of units) {
+    const tid = tableIdByUnit.get(unit.id);
+    if (!tid) continue;
+    const table = tableById.get(tid);
+    if (!table) continue;
+
+    const labelLower = unit.label.toLowerCase();
+    const words = labelLower.split(/[^a-z0-9]+/).filter(Boolean);
+
+    let rank = -1;
+    if (labelLower === q) {
+      rank = 0;
+    } else if (words.some((w) => w === q)) {
+      rank = 1;
+    } else if (labelLower.startsWith(q) || words.some((w) => w.startsWith(q))) {
+      rank = 2;
+    } else if (labelLower.includes(q)) {
+      rank = 3;
+    }
+    if (rank < 0) continue;
+
+    ranked.push({
+      rank,
+      result: {
+        label: unit.label,
+        size: unit.size,
+        tableId: table.id,
+        tableLabel: tableDisplayLabel(table),
+      },
+    });
+  }
+
+  ranked.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    const byName = a.result.label.localeCompare(b.result.label, undefined, {
+      sensitivity: "base",
+    });
+    if (byName !== 0) return byName;
+    return a.result.tableLabel.localeCompare(b.result.tableLabel, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+
+  return ranked.slice(0, limit).map((item) => item.result);
+}
+
