@@ -3,6 +3,7 @@ import sampleData from "../data/sampleEvent.json";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 import { checkInGuest, type CheckInResponse } from "../planner/api";
 import type { EventOverview, Table, Unit } from "../planner/types";
+import { consumeAndCleanGuestUrl, ensureCleanGuestUrl } from "./guestUrl";
 import { findGuestPath } from "./pathfinder";
 
 const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
@@ -10,10 +11,14 @@ const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
 const SAMPLE_OVERVIEW = sampleData as unknown as Omit<EventOverview, "units"> & {
   units: Array<Unit & { demoCode?: string }>;
 };
-const VALID_EVENT_RE = /^[a-z0-9][a-z0-9-]{0,39}$/i;
 
 export function GuestPage() {
-  const [eventId, setEventId] = useState("event-hall-v2");
+  const [initialUrl] = useState(() =>
+    typeof window !== "undefined"
+      ? consumeAndCleanGuestUrl(window.location, window.history)
+      : { eventId: "event-hall-v2", code: "" }
+  );
+  const [eventId] = useState(initialUrl.eventId);
   const [codeInput, setCodeInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -22,6 +27,9 @@ export function GuestPage() {
   const [show3D, setShow3D] = useState(false);
 
   async function submitCode(rawCode: string, targetEventId: string) {
+    if (typeof window !== "undefined") {
+      ensureCleanGuestUrl(window.location, window.history);
+    }
     const cleanCode = rawCode.trim().toUpperCase();
     if (!cleanCode) {
       setErrorMsg("Please enter the 8-character code from your invitation.");
@@ -38,6 +46,7 @@ export function GuestPage() {
         ? SAMPLE_OVERVIEW.plan?.assignments.find(([uid]) => uid === demoUnit.id)?.[1]
         : undefined;
       const demoTable = SAMPLE_OVERVIEW.tables.find((t) => t.id === assignedTid);
+      setCodeInput("");
       if (demoUnit && demoTable) {
         setIsDemoMode(true);
         setResult({
@@ -69,34 +78,20 @@ export function GuestPage() {
     try {
       const resp = await checkInGuest(targetEventId, cleanCode);
       setResult(resp);
-    } catch (err) {
+    } catch {
       setResult(null);
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "We couldn't find that code. Please check your invitation card or ask an usher."
-      );
+      setErrorMsg("We couldn't find that code. Please check your invitation card or ask an usher.");
     } finally {
       setLoading(false);
+      setCodeInput("");
     }
   }
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const urlEvent = params.get("event")?.trim() ?? "";
-    const urlCode = params.get("code")?.trim() ?? "";
-    const safeEvent = VALID_EVENT_RE.test(urlEvent) ? urlEvent : "event-hall-v2";
-    setEventId(safeEvent);
-
-    // Strip code and event from the address bar so they do not linger in browser history.
-    if (params.has("code") || params.has("event")) {
-      window.history.replaceState(null, "", "?guest=1");
+    if (initialUrl.code) {
+      void submitCode(initialUrl.code, initialUrl.eventId);
     }
-
-    if (urlCode) {
-      setCodeInput(urlCode.toUpperCase());
-      void submitCode(urlCode, safeEvent);
-    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSubmit(e: FormEvent) {
