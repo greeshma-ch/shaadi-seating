@@ -37,6 +37,10 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20
         ThrottlingRateLimit: 10
+      RouteSettings:
+        "POST /events/{id}/checkin":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
   SeatingTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -176,6 +180,30 @@ Resources:
             ApiId: !Ref ShaadiHttpApi
             Path: /events/{id}/plan
             Method: get
+        CheckInGuest:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/checkin
+            Method: post
+        GetCodes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/codes
+            Method: get
+        RotateCodes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/codes:rotate
+            Method: post
+        ResetArrivals:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /events/{id}/arrivals:reset
+            Method: post
         StartSolve:
           Type: HttpApi
           Properties:

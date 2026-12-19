@@ -14,18 +14,23 @@ import {
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
 
 const Hall3DView = lazy(() => import("../hall3d/Hall3DView"));
+const QrCardsView = lazy(() => import("./QrCardsView"));
 import {
   addDemoFiller,
   addLateUnit,
   createRuleAndSolve,
   deleteRuleAndSolve,
   deleteUnit,
+  fetchCodesSheet,
   fetchOverview,
   formatConflictPlainEnglish,
   pollSolveStatus,
   removeDemoFiller,
+  resetEventArrivals,
+  rotateEventCodes,
   startSolve,
   UnauthorizedError,
+  type CodeSheetEntry,
 } from "./api";
 import type { EventOverview, SolveStatusResponse, Unit } from "./types";
 
@@ -189,6 +194,8 @@ export function PlannerPage() {
   const [ruleHard, setRuleHard] = useState(true);
   const [ruleDistance, setRuleDistance] = useState(6);
   const [ruleNote, setRuleNote] = useState("");
+  const [qrEntries, setQrEntries] = useState<CodeSheetEntry[] | null>(null);
+  const [qrBusy, setQrBusy] = useState(false);
 
   const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
 
@@ -258,6 +265,7 @@ export function PlannerPage() {
     setSolveResult(null);
     setSolveError(null);
     setLastAddedUnitId(null);
+    setQrEntries(null);
   }
 
   async function pollRunId(
@@ -502,6 +510,67 @@ export function PlannerPage() {
     }
   }
 
+  async function handleOpenQrCards() {
+    if (!passcode || qrBusy) return;
+    setQrBusy(true);
+    setSolveError(null);
+    try {
+      const sheet = await fetchCodesSheet(overview.eventId, passcode);
+      setQrEntries(sheet.codes);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not load code sheet");
+      }
+    } finally {
+      setQrBusy(false);
+    }
+  }
+
+  async function handleRotateCodes() {
+    if (!passcode || qrBusy || solving) return;
+    setQrBusy(true);
+    setSolveError(null);
+    try {
+      await rotateEventCodes(overview.eventId, passcode);
+      if (qrEntries) {
+        const sheet = await fetchCodesSheet(overview.eventId, passcode);
+        setQrEntries(sheet.codes);
+      }
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not rotate codes");
+      }
+    } finally {
+      setQrBusy(false);
+    }
+  }
+
+  async function handleResetArrivals() {
+    if (!passcode || demoBusy || solving) return;
+    setDemoBusy(true);
+    setSolveError(null);
+    try {
+      await resetEventArrivals(overview.eventId, passcode);
+      const refreshed = await fetchOverview(overview.eventId, passcode);
+      setOverview(refreshed);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        handleLock();
+        setAuthError("Incorrect passcode");
+      } else {
+        setSolveError(err instanceof Error ? err.message : "Could not reset arrivals");
+      }
+    } finally {
+      setDemoBusy(false);
+    }
+  }
+
   async function handleToggleDemoFiller() {
     if (!passcode || demoBusy || solving) return;
     setDemoBusy(true);
@@ -646,6 +715,30 @@ export function PlannerPage() {
               </button>
               <button
                 type="button"
+                onClick={handleOpenQrCards}
+                disabled={qrBusy || solving}
+                className="min-h-[44px] rounded-lg border border-[#F2C777]/50 px-3 text-xs font-semibold text-[#FAF5EE] hover:bg-[#461022] disabled:opacity-60"
+              >
+                {qrBusy ? "Loading…" : "Print QR cards"}
+              </button>
+              <button
+                type="button"
+                onClick={handleRotateCodes}
+                disabled={qrBusy || solving}
+                className="min-h-[44px] rounded-lg border border-[#F2C777]/50 px-3 text-xs font-semibold text-[#FAF5EE] hover:bg-[#461022] disabled:opacity-60"
+              >
+                Rotate codes
+              </button>
+              <button
+                type="button"
+                onClick={handleResetArrivals}
+                disabled={demoBusy || solving}
+                className="min-h-[44px] rounded-lg border border-[#F2C777]/50 px-3 text-xs font-semibold text-[#FAF5EE] hover:bg-[#461022] disabled:opacity-60"
+              >
+                Reset arrivals
+              </button>
+              <button
+                type="button"
                 onClick={handleLock}
                 disabled={solving}
                 className="min-h-[44px] min-w-[44px] rounded-lg border border-[#F2C777]/50 px-3 text-sm font-medium text-[#FAF5EE] hover:bg-[#461022] disabled:opacity-60"
@@ -665,6 +758,22 @@ export function PlannerPage() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+        {isUnlocked && qrEntries && (
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-6 text-center text-sm text-[#5C162E]">
+                Loading QR cards…
+              </div>
+            }
+          >
+            <QrCardsView
+              eventId={overview.eventId}
+              entries={qrEntries}
+              onClose={() => setQrEntries(null)}
+            />
+          </Suspense>
+        )}
+
         {/* Add Late Family & Demo Helper (Planner Only) */}
         {isUnlocked && (
           <section className="rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">

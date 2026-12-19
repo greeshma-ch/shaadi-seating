@@ -25,12 +25,25 @@ _MAX_RULES_PER_EVENT = 100
 _LOCK_TTL_S = 90
 _PENDING_MAX_AGE_S = 300
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_CODE_LEN = 8
+_CODE_RE = re.compile(rf"^[{_CODE_ALPHABET}]{{{_CODE_LEN}}}$")
 
 
-def _json_response(status_code: int, body: dict[str, Any]) -> dict[str, Any]:
+def _generate_guest_code() -> str:
+    return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_LEN))
+
+
+def _json_response(
+    status_code: int,
+    body: dict[str, Any],
+    extra_headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    headers = {"Content-Type": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
     return {
         "statusCode": status_code,
-        "headers": {"Content-Type": "application/json"},
+        "headers": headers,
         "body": json.dumps(from_ddb(body)),
     }
 
@@ -93,7 +106,10 @@ def _handle_upload_guests(event_id: str, raw_body: str) -> dict[str, Any]:
         for t in tables:
             batch.put_item(Item={"PK": pk, "SK": f"TABLE#{t['id']}", "data": t})
         for u in units:
-            batch.put_item(Item={"PK": pk, "SK": f"UNIT#{u['id']}", "data": u})
+            # Always ignore any incoming seeded/client code and generate a random 8-char code server-side.
+            u_clean = dict(u)
+            u_clean["code"] = _generate_guest_code()
+            batch.put_item(Item={"PK": pk, "SK": f"UNIT#{u_clean['id']}", "data": u_clean})
         for r in rules:
             batch.put_item(Item={"PK": pk, "SK": f"RULE#{r['id']}", "data": r})
 
@@ -602,7 +618,7 @@ def _handle_add_unit(event_id: str, raw_body: str) -> dict[str, Any]:
     if not req_id:
         req_id = uuid.uuid4().hex[:12]
     unit_id = f"U_LATE_{req_id}"
-    code = "".join(secrets.choice(_CODE_ALPHABET) for _ in range(6))
+    code = _generate_guest_code()
 
     unit_data = {
         "id": unit_id,
@@ -1023,6 +1039,168 @@ def _handle_delete_demo_fill_inner(event_id: str, ddb_table: Any, pk: str) -> di
     return _json_response(200, {"eventId": event_id, "deleted": sorted(filler_ids), "version": new_version})
 
 
+def _handle_get_codes(event_id: str) -> dict[str, Any]:
+    """Return printable guest code sheet (family label, size, code) with no-store cache headers."""
+    import boto3
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    items = _query_event_items(ddb_table, pk)
+    units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+    if not units:
+        return _json_response(404, {"error": f"Event '{event_id}' not found"})
+
+    sheet = [
+        {
+            "label": str(u.get("label", "")),
+            "size": int(u.get("size", 0)),
+            "code": str(u.get("code", "")),
+        }
+        for u in sorted(units, key=lambda item: str(item.get("label", "")).lower())
+        if not str(u.get("id", "")).startswith("U_FILL_")
+    ]
+    return _json_response(
+        200,
+        {"eventId": event_id, "codes": sheet},
+        extra_headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+    )
+
+
+def _handle_rotate_codes(event_id: str) -> dict[str, Any]:
+    """Generate fresh random 8-char codes for every unit in the event, invalidating old codes immediately."""
+    import boto3
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    lock_id = f"rotate-{uuid.uuid4().hex[:12]}"
+    if not _acquire_event_lock(ddb_table, pk, lock_id):
+        return _json_response(409, {"error": "Another change is running"})
+
+    try:
+        items = _query_event_items(ddb_table, pk)
+        unit_items = [i for i in items if str(i["SK"]).startswith("UNIT#")]
+        if not unit_items:
+            return _json_response(404, {"error": f"Event '{event_id}' not found"})
+        with ddb_table.batch_writer() as batch:
+            for item in unit_items:
+                u_data = from_ddb(item["data"])
+                u_data["code"] = _generate_guest_code()
+                batch.put_item(Item=to_ddb({"PK": pk, "SK": item["SK"], "data": u_data}))
+        return _json_response(200, {"eventId": event_id, "rotated": len(unit_items)})
+    finally:
+        release_event_lock(ddb_table, pk, run_id=lock_id)
+
+
+def _handle_reset_arrivals(event_id: str) -> dict[str, Any]:
+    """Reset all arrived units in the event back to expected."""
+    import boto3
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    lock_id = f"resetarr-{uuid.uuid4().hex[:12]}"
+    if not _acquire_event_lock(ddb_table, pk, lock_id):
+        return _json_response(409, {"error": "Another change is running"})
+
+    try:
+        items = _query_event_items(ddb_table, pk)
+        unit_items = [i for i in items if str(i["SK"]).startswith("UNIT#")]
+        if not unit_items:
+            return _json_response(404, {"error": f"Event '{event_id}' not found"})
+        reset_count = 0
+        with ddb_table.batch_writer() as batch:
+            for item in unit_items:
+                u_data = from_ddb(item["data"])
+                if u_data.get("status") != "expected":
+                    u_data["status"] = "expected"
+                    batch.put_item(Item=to_ddb({"PK": pk, "SK": item["SK"], "data": u_data}))
+                    reset_count += 1
+        return _json_response(200, {"eventId": event_id, "reset": reset_count, "totalUnits": len(unit_items)})
+    finally:
+        release_event_lock(ddb_table, pk, run_id=lock_id)
+
+
+def _handle_checkin(event_id: str, raw_body: str) -> dict[str, Any]:
+    """Public idempotent guest check-in by 8-char code; returns only that family's table label and path geometry."""
+    import boto3
+
+    if not raw_body:
+        return _json_response(404, {"error": "Invalid or unknown check-in code"})
+    try:
+        body = json.loads(raw_body)
+    except Exception:
+        return _json_response(404, {"error": "Invalid or unknown check-in code"})
+
+    raw_code = str(body.get("code", "")).strip().upper()
+    if not _CODE_RE.fullmatch(raw_code):
+        return _json_response(404, {"error": "Invalid or unknown check-in code"})
+
+    ddb_table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])
+    pk = f"EVENT#{event_id}"
+    items = _query_event_items(ddb_table, pk)
+    tables = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("TABLE#")]
+    units = [from_ddb(i["data"]) for i in items if str(i["SK"]).startswith("UNIT#")]
+    plan_items = [i for i in items if str(i["SK"]).startswith("PLAN#")]
+    if not tables or not units:
+        return _json_response(404, {"error": "Invalid or unknown check-in code"})
+
+    matched_unit: dict[str, Any] | None = None
+    for u in units:
+        candidate = str(u.get("code", "")).strip().upper()
+        if hmac.compare_digest(raw_code, candidate):
+            matched_unit = u
+
+    if matched_unit is None:
+        return _json_response(404, {"error": "Invalid or unknown check-in code"})
+
+    if not plan_items:
+        return _json_response(409, {"error": "Seating plan is not ready yet"})
+
+    latest_plan = from_ddb(max(plan_items, key=lambda it: int(it["version"])).get("data", {}))
+    assigned_tid = next(
+        (str(tid) for uid, tid in latest_plan.get("assignments", []) if str(uid) == str(matched_unit["id"])),
+        None,
+    )
+    if not assigned_tid:
+        return _json_response(409, {"error": "Seating plan is not ready yet"})
+
+    table_by_id = {str(t["id"]): t for t in tables}
+    assigned_table = table_by_id.get(assigned_tid)
+    if not assigned_table:
+        return _json_response(409, {"error": "Seating plan is not ready yet"})
+
+    if matched_unit.get("status") != "arrived":
+        updated_unit = dict(matched_unit)
+        updated_unit["status"] = "arrived"
+        ddb_table.put_item(
+            Item=to_ddb({"PK": pk, "SK": f"UNIT#{matched_unit['id']}", "data": updated_unit})
+        )
+
+    def _public_table(t: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "label": str(t.get("label") or t["id"]),
+            "x": float(t["x"]),
+            "y": float(t["y"]),
+            "capacity": int(t["capacity"]),
+            "wheelchair_spots": int(t["wheelchair_spots"]),
+            "side": str(t["side"]),
+        }
+
+    return _json_response(
+        200,
+        {
+            "eventId": event_id,
+            "unit": {
+                "label": str(matched_unit["label"]),
+                "size": int(matched_unit["size"]),
+                "needs": list(matched_unit.get("needs", [])),
+            },
+            "table": _public_table(assigned_table),
+            "tables": [_public_table(t) for t in tables],
+        },
+        extra_headers={"Cache-Control": "no-store"},
+    )
+
+
 def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     """HTTP API Lambda router for health, guests upload, units, demo-fill, overview, plan, and solve."""
     http = event.get("requestContext", {}).get("http", {})
@@ -1032,14 +1210,29 @@ def lambda_handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     if method == "GET" and path == "/health":
         return _json_response(200, {"status": "ok"})
 
+    path_params = event.get("pathParameters") or {}
+    event_id = path_params.get("id")
+
+    if method == "POST" and path.endswith("/checkin"):
+        if not event_id:
+            return _json_response(404, {"error": "Invalid or unknown check-in code"})
+        return _handle_checkin(event_id, event.get("body") or "")
+
     headers = event.get("headers") or {}
     if not _is_authorized(headers):
         return _json_response(401, {"error": "Unauthorized"})
 
-    path_params = event.get("pathParameters") or {}
-    event_id = path_params.get("id")
     if not event_id:
         return _json_response(400, {"error": "Missing event id"})
+
+    if method == "GET" and path.endswith("/codes"):
+        return _handle_get_codes(event_id)
+
+    if method == "POST" and path.endswith("/codes:rotate"):
+        return _handle_rotate_codes(event_id)
+
+    if method == "POST" and path.endswith("/arrivals:reset"):
+        return _handle_reset_arrivals(event_id)
 
     if method == "POST" and path.endswith("/guests"):
         return _handle_upload_guests(event_id, event.get("body") or "")
