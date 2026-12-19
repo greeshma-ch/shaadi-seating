@@ -17,7 +17,7 @@ import {
 import type { EventOverview, SolveStatusResponse } from "./types";
 
 const SAMPLE_OVERVIEW = sampleData as unknown as EventOverview;
-const DEFAULT_EVENT_ID = SAMPLE_OVERVIEW.eventId;
+const EVENT_OPTIONS = ["event-hall-v2", "event-42"] as const;
 
 function formatProgressLabel(stage: string | null | undefined, adding: boolean): string {
   if (adding) return "Adding late family…";
@@ -57,6 +57,8 @@ export function PlannerPage() {
   const [lastAddedUnitId, setLastAddedUnitId] = useState<string | null>(null);
   const [demoBusy, setDemoBusy] = useState(false);
 
+  const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
+
   const isUnlocked = passcode !== null;
   const hasDemoFiller = overview.units.some((u) => u.id.startsWith("U_FILL_"));
 
@@ -70,7 +72,7 @@ export function PlannerPage() {
     setUnlocking(true);
     setAuthError(null);
     try {
-      const liveOverview = await fetchOverview(DEFAULT_EVENT_ID, candidate);
+      const liveOverview = await fetchOverview(selectedEventId, candidate);
       setPasscode(candidate);
       setPasscodeInput("");
       setOverview(liveOverview);
@@ -87,6 +89,20 @@ export function PlannerPage() {
       setOverview(SAMPLE_OVERVIEW);
     } finally {
       setUnlocking(false);
+    }
+  }
+
+  async function handleSwitchEvent(nextEventId: string) {
+    setSelectedEventId(nextEventId);
+    if (!passcode || solving) return;
+    setSolveError(null);
+    setSolveResult(null);
+    setLastAddedUnitId(null);
+    try {
+      const liveOverview = await fetchOverview(nextEventId, passcode);
+      setOverview(liveOverview);
+    } catch (err) {
+      setSolveError(err instanceof Error ? err.message : "Could not load event");
     }
   }
 
@@ -304,6 +320,19 @@ export function PlannerPage() {
             </form>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Select event"
+                value={selectedEventId}
+                onChange={(e) => handleSwitchEvent(e.target.value)}
+                disabled={solving}
+                className="min-h-[44px] rounded-lg border border-[#F2C777]/50 bg-[#461022] px-2.5 text-xs font-semibold text-[#FAF5EE]"
+              >
+                {EVENT_OPTIONS.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleSolve}

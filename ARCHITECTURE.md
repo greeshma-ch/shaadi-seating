@@ -29,6 +29,10 @@ flowchart LR
 
 DynamoDB single table: PK `EVENT#<id>`; SK `TABLE#`, `UNIT#`, `RULE#`, `PLAN#<version>`, `OCC#<tableId>`, `META`.
 
+## Hall Layout & Fixtures
+- 44 tables in 4 columns × 11 rows: Bride side (`x = 3, 7`), 3 m central Bride's aisle (`x = 9..12`), Groom side (`x = 14, 18`), cross aisle (`y = 20..22`), side aisles (`x = -1.2..0.4`, `x = 19.6..21.2`).
+- Venue fixtures (mandap, entrance doors, wall heaters, aisle runners) live in `web/src/map/venueFixtures.ts`, shared by both the 2D SVG map and the 3D hall scene.
+
 ## Solver
 - Variable x[unit, table] is boolean; each unit gets exactly one table.
 - Hard: capacity, wheelchair spots, apart, fixed table, elderly not in draught.

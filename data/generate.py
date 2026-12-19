@@ -280,6 +280,74 @@ def generate_event(seed: int = 42) -> tuple[Event, Plan]:
     return event, witness_plan
 
 
+def _make_aisle_tables(base_tables: list[Table]) -> list[Table]:
+    """Remap the 44 base tables onto 4 cols x 11 rows with a 3m central aisle at x=9..12.
+
+    - Bride columns: x=3.0, x=7.0; Groom columns: x=14.0, x=18.0.
+    - Rows 0..4 at y=2..18, cross aisle at y=20..22, rows 5..10 at y=24..44.
+    - Shared tables (4) go to the two inner columns (x=7.0, x=14.0) nearest the central aisle.
+    - Draughty count (7) is preserved, assigned to the 7 tables nearest the main entrance doors (10.5, 47.0).
+    - Accessible wheelchair_spots are placed in the inner columns nearest the entrance wherever possible.
+    """
+    from dataclasses import replace
+
+    rows_y = [2.0, 6.0, 10.0, 14.0, 18.0, 24.0, 28.0, 32.0, 36.0, 40.0, 44.0]
+    left_slots = [(x, y) for y in rows_y for x in (7.0, 3.0)]   # 22 slots (inner col first)
+    right_slots = [(x, y) for y in rows_y for x in (14.0, 18.0)]  # 22 slots (inner col first)
+
+    bride_tables = [t for t in base_tables if t.side == "bride"]
+    groom_tables = [t for t in base_tables if t.side == "groom"]
+    shared_tables = [t for t in base_tables if t.side == "shared"]
+    assert len(bride_tables) == 20 and len(groom_tables) == 20 and len(shared_tables) == 4
+
+    left_group = bride_tables + shared_tables[:2]   # 22
+    right_group = groom_tables + shared_tables[2:]  # 22
+
+    # Order slots so accessible tables (sorted by wheelchair_spots desc) get inner-column,
+    # entrance-nearest slots first (highest y, inner x in {7.0, 14.0}).
+    def slot_priority(slot: tuple[float, float]) -> tuple[int, float]:
+        x, y = slot
+        is_inner = 0 if x in (7.0, 14.0) else 1
+        return (is_inner, -y)
+
+    left_slots_ordered = sorted(left_slots, key=slot_priority)
+    right_slots_ordered = sorted(right_slots, key=slot_priority)
+
+    left_tables_ordered = sorted(left_group, key=lambda t: (-t.wheelchair_spots, t.id))
+    right_tables_ordered = sorted(right_group, key=lambda t: (-t.wheelchair_spots, t.id))
+
+    remapped: list[Table] = []
+    for tbl, (x, y) in zip(left_tables_ordered, left_slots_ordered):
+        remapped.append(replace(tbl, x=x, y=y))
+    for tbl, (x, y) in zip(right_tables_ordered, right_slots_ordered):
+        remapped.append(replace(tbl, x=x, y=y))
+
+    # Assign draught to the 7 tables nearest the main entrance doors (9.2, 47.0) & (11.8, 47.0)
+    draught_count = sum(1 for t in base_tables if t.draught)
+    doors = [(9.2, 47.0), (11.8, 47.0)]
+
+    def door_dist(t: Table) -> float:
+        return min(math.hypot(t.x - dx, t.y - dy) for dx, dy in doors)
+
+    nearest_ids = {t.id for t in sorted(remapped, key=door_dist)[:draught_count]}
+    final_tables = [
+        replace(t, draught=(t.id in nearest_ids), warmth=(0 if t.id in nearest_ids else t.warmth))
+        for t in remapped
+    ]
+    return sorted(final_tables, key=lambda t: t.id)
+
+
+def generate_aisle_event(seed: int = 42, event_id: str = "event-hall-v2") -> tuple[Event, Plan]:
+    """Generate the 4x11 central-aisle layout event with witness plan and recomputed rules."""
+    rng = random.Random(seed)
+    tables = _make_aisle_tables(_make_tables())
+    units = _make_units(rng)
+    witness_plan = _build_witness_plan(rng, tables, units)
+    rules = _derive_rules(rng, tables, units, witness_plan)
+    event = Event(id=event_id, tables=tables, units=units, rules=rules)
+    return event, witness_plan
+
+
 if __name__ == "__main__":
     ev, plan = generate_event(42)
     print(

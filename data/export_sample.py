@@ -9,12 +9,12 @@ for _p in (str(_REPO_ROOT), str(_REPO_ROOT / "backend")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from data.generate import generate_event  # noqa: E402
+from data.generate import generate_aisle_event  # noqa: E402
 
 
 def export_sample(output_path: Path) -> None:
-    """Export generate_event(42) without guest codes for the signed-out frontend."""
-    event, plan = generate_event(42)
+    """Export generate_aisle_event(42) without guest codes for the signed-out frontend."""
+    event, plan = generate_aisle_event(42)
     sanitized_units = [
         {k: v for k, v in u.to_dict().items() if k != "code"}
         for u in event.units

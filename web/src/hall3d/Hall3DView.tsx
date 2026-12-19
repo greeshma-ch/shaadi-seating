@@ -177,12 +177,16 @@ function MandapMesh() {
 
 function CameraRig({
   seatMode,
+  bridesWalk,
+  onWalkEnd,
   selectedTable,
   seatIndex,
   prefersReducedMotion,
   onPerfSample,
 }: {
   seatMode: boolean;
+  bridesWalk: boolean;
+  onWalkEnd: () => void;
   selectedTable: Table | null;
   seatIndex: number;
   prefersReducedMotion: boolean;
@@ -191,27 +195,43 @@ function CameraRig({
   const { camera, gl } = useThree();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
-  const desiredPos = useRef(new THREE.Vector3(22, 18, 28));
-  const desiredTarget = useRef(new THREE.Vector3(22, 0.6, 7));
+  const mandapX = VENUE_FIXTURES.mandap.x;
+  const mandapZ = VENUE_FIXTURES.mandap.y;
+  const desiredPos = useRef(new THREE.Vector3(mandapX, 8.5, 53));
+  const desiredTarget = useRef(new THREE.Vector3(mandapX, 1.5, 4));
   const transitioning = useRef(false);
+  const walkElapsed = useRef(0);
   const frames = useRef(0);
   const lastSample = useRef(performance.now());
 
   useEffect(() => {
+    if (bridesWalk) {
+      walkElapsed.current = 0;
+      transitioning.current = false;
+      if (prefersReducedMotion) {
+        camera.position.set(mandapX, 1.65, 2.0);
+        if (controlsRef.current) {
+          controlsRef.current.target.set(mandapX, 2.0, mandapZ);
+          controlsRef.current.update();
+        }
+        onWalkEnd();
+      }
+      return;
+    }
     if (seatMode && selectedTable) {
       const seat = seatPosition(selectedTable, seatIndex);
-      const mandap = VENUE_FIXTURES.mandap;
-      const dx = mandap.x - seat.x;
-      const dz = mandap.y - seat.z;
+      const dx = mandapX - seat.x;
+      const dz = mandapZ - seat.z;
       const len = Math.max(0.1, Math.hypot(dx, dz));
       desiredPos.current.set(seat.x, seat.y, seat.z);
       desiredTarget.current.set(seat.x + (dx / len) * 2.0, 1.15, seat.z + (dz / len) * 2.0);
     } else {
-      desiredPos.current.set(22, 17, 27);
-      desiredTarget.current.set(VENUE_FIXTURES.mandap.x, 0.8, 7.0);
+      // Opening view: looking down the central aisle from the entrance toward the mandap
+      desiredPos.current.set(mandapX, 8.5, 53);
+      desiredTarget.current.set(mandapX, 1.5, 6);
     }
     transitioning.current = true;
-  }, [seatMode, selectedTable, seatIndex]);
+  }, [seatMode, bridesWalk, selectedTable, seatIndex, prefersReducedMotion, mandapX, mandapZ, camera, onWalkEnd]);
 
   useFrame((_, delta) => {
     frames.current += 1;
@@ -225,6 +245,22 @@ function CameraRig({
 
     const ctrl = controlsRef.current;
     if (!ctrl) return;
+
+    if (bridesWalk && !prefersReducedMotion) {
+      const WALK_DURATION = 11.0; // smooth 10-12 s glide
+      walkElapsed.current += delta;
+      const u = Math.min(1, walkElapsed.current / WALK_DURATION);
+      const eased = u * u * (3 - 2 * u); // smoothstep ease in/out
+      const z = 45.5 + (0.8 - 45.5) * eased;
+      camera.position.set(mandapX, 1.65, z);
+      ctrl.target.set(mandapX, 2.0, mandapZ);
+      if (u >= 1) {
+        onWalkEnd();
+      }
+      ctrl.update();
+      return;
+    }
+
     if (transitioning.current) {
       const alpha = prefersReducedMotion ? 1 : Math.min(1, delta * 5);
       camera.position.lerp(desiredPos.current, alpha);
@@ -235,8 +271,7 @@ function CameraRig({
         transitioning.current = false;
       }
     }
-    // Keep camera inside hall bounds above floor
-    camera.position.y = Math.max(0.6, Math.min(32, camera.position.y));
+    camera.position.y = Math.max(0.6, Math.min(34, camera.position.y));
     ctrl.update();
   });
 
@@ -245,11 +280,11 @@ function CameraRig({
       ref={controlsRef}
       enableDamping={!prefersReducedMotion}
       dampingFactor={0.08}
-      autoRotate={!seatMode && !prefersReducedMotion}
-      autoRotateSpeed={0.4}
+      autoRotate={!seatMode && !bridesWalk && !prefersReducedMotion}
+      autoRotateSpeed={0.35}
       maxPolarAngle={seatMode ? Math.PI * 0.82 : Math.PI / 2 - 0.04}
       minDistance={seatMode ? 0.5 : 8}
-      maxDistance={seatMode ? 4 : 42}
+      maxDistance={seatMode ? 4 : 58}
     />
   );
 }
@@ -263,9 +298,9 @@ export default function Hall3DView({
   onSelectTable,
   movedDetails = [],
   addedUnits = [],
-  onFallbackTo2D,
 }: Hall3DViewProps) {
   const [seatMode, setSeatMode] = useState(false);
+  const [bridesWalk, setBridesWalk] = useState(false);
   const [seatIndex, setSeatIndex] = useState(0);
   const [sideFilter, setSideFilter] = useState<"all" | "bride" | "groom">("all");
   const [perf, setPerf] = useState<{ fps: number; triangles: number }>({ fps: 0, triangles: 0 });
@@ -348,6 +383,7 @@ export default function Hall3DView({
   }
 
   function handleSelectTableAndFly(tableId: string) {
+    setBridesWalk(false);
     onSelectTable(tableId);
     setSeatIndex(0);
     setSeatMode(true);
@@ -355,7 +391,7 @@ export default function Hall3DView({
 
   return (
     <div className="space-y-4">
-      {/* Controls & colour-blind legend */}
+      {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {(["all", "bride", "groom"] as const).map((side) => (
@@ -375,22 +411,29 @@ export default function Hall3DView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {seatMode && (
+          <button
+            type="button"
+            onClick={() => {
+              setSeatMode(false);
+              setBridesWalk(true);
+            }}
+            disabled={bridesWalk}
+            className="min-h-[44px] rounded-lg border border-[#D4AF37] bg-[#FFF6E8] px-4 text-xs font-semibold text-[#5C162E] disabled:opacity-60"
+          >
+            {bridesWalk ? "Walking aisle…" : "Bride's walk"}
+          </button>
+          {(seatMode || bridesWalk) && (
             <button
               type="button"
-              onClick={() => setSeatMode(false)}
+              onClick={() => {
+                setBridesWalk(false);
+                setSeatMode(false);
+              }}
               className="min-h-[44px] rounded-lg bg-[#D4AF37] px-4 text-xs font-semibold text-[#24101C]"
             >
               Back to hall
             </button>
           )}
-          <button
-            type="button"
-            onClick={onFallbackTo2D}
-            className="min-h-[44px] rounded-lg border border-[#8A5A44]/40 bg-[#FFFBF5] px-3 text-xs font-semibold text-[#5C162E]"
-          >
-            2D Map
-          </button>
         </div>
       </div>
 
@@ -401,15 +444,15 @@ export default function Hall3DView({
             <Canvas
               dpr={[1, 1.5]}
               shadows={false}
-              camera={{ position: [22, 17, 27], fov: 50, near: 0.2, far: 110 }}
+              camera={{ position: [VENUE_FIXTURES.mandap.x, 8.5, 53], fov: 50, near: 0.2, far: 120 }}
             >
               <color attach="background" args={["#24101C"]} />
               <ambientLight intensity={0.45} color="#FFD9C0" />
-              <directionalLight position={[15, 22, 12]} intensity={0.55} color="#FFE7CC" />
+              <directionalLight position={[10, 24, 22]} intensity={0.55} color="#FFE7CC" />
 
-              {/* Warm dusk hall floor */}
-              <mesh position={[22, 0, 8]} rotation={[-Math.PI / 2, 0, 0]}>
-                <planeGeometry args={[56, 30]} />
+              {/* Warm dusk hall floor (4x11 portrait hall) */}
+              <mesh position={[10.5, 0, 22]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[28, 58]} />
                 <meshStandardMaterial color="#3B232D" />
               </mesh>
 
@@ -428,12 +471,12 @@ export default function Hall3DView({
               <MandapMesh />
 
               {/* Floating Bride / Groom side labels */}
-              <Html position={[10, 2.2, 16.4]} center distanceFactor={28}>
+              <Html position={[5.0, 2.4, 21.0]} center distanceFactor={32}>
                 <div className="whitespace-nowrap rounded-full bg-[#4A1C2C]/90 px-2 py-0.5 text-[10px] font-semibold text-[#F3E1C0]">
                   Bride side
                 </div>
               </Html>
-              <Html position={[34, 2.2, 16.4]} center distanceFactor={28}>
+              <Html position={[16.0, 2.4, 21.0]} center distanceFactor={32}>
                 <div className="whitespace-nowrap rounded-full bg-[#4A1C2C]/90 px-2 py-0.5 text-[10px] font-semibold text-[#F3E1C0]">
                   Groom side
                 </div>
@@ -550,6 +593,8 @@ export default function Hall3DView({
 
               <CameraRig
                 seatMode={seatMode}
+                bridesWalk={bridesWalk}
+                onWalkEnd={() => setBridesWalk(false)}
                 selectedTable={selectedTable}
                 seatIndex={seatIndex}
                 prefersReducedMotion={prefersReducedMotion}

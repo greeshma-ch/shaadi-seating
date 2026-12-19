@@ -73,3 +73,20 @@ test("no table or its chairs overlap any aisle band in sampleEvent", () => {
   }
 });
 
+test("central aisle runs from main entrance to mandap front and heaters are outside aisles", () => {
+  const central = VENUE_FIXTURES.aisles.find((a) => a.id === "AISLE_BRIDE_WALK");
+  assert.ok(central, "Expected AISLE_BRIDE_WALK");
+  assert.equal(central.xMax - central.xMin, 3.0);
+  const mandapFrontY = VENUE_FIXTURES.mandap.y + VENUE_FIXTURES.mandap.depth / 2;
+  const maxDoorY = Math.max(...VENUE_FIXTURES.doors.map((d) => d.y));
+  assert.ok(central.yMin <= mandapFrontY + 0.01);
+  assert.ok(central.yMax >= maxDoorY - 0.01);
+
+  for (const h of VENUE_FIXTURES.heaters) {
+    for (const aisle of VENUE_FIXTURES.aisles) {
+      const inside = h.x >= aisle.xMin && h.x <= aisle.xMax && h.y >= aisle.yMin && h.y <= aisle.yMax;
+      assert.equal(inside, false, `Heater ${h.id} (${h.x}, ${h.y}) is inside ${aisle.id}`);
+    }
+  }
+});
+

@@ -25,35 +25,35 @@ export interface VenueFixtures {
  * Shared venue fixtures & aisle runners (in hall metres, matching Table x/y coordinates).
  * Used by both the 2D SVG floor plan and the 3D hall scene so they never disagree.
  *
- * Note: Event tables sit at x in {2,6,10,14,18,22,26,30,34,38,42} and y in {2,6,10,14},
- * with chair radius ~1.42m. Tables T06, T17, T28, T39 occupy x=22.0 ("shared" column),
- * so the clear central walkways run along x=20.0 (bride-side divider), x=24.0 (groom-side divider),
- * and y=8.0 (centre cross-aisle), plus side aisles at x=-0.2 and x=44.2.
+ * 4-column x 11-row hall:
+ * - Bride columns: x = 3.0, 7.0; Groom columns: x = 14.0, 18.0
+ * - 3m central Bride's aisle: x = 9.0..12.0 (centred at 10.5) from entrance (y=47.0) to mandap front (y=-1.2)
+ * - 2m cross aisle: y = 20.0..22.0; side aisles: x = -1.2..0.4 and x = 20.6..22.2
+ * - Heaters sit outside the aisle bands against the outer walls (x = -1.8 and x = 22.8).
  */
 export const VENUE_FIXTURES: VenueFixtures = {
   mandap: {
     id: "MANDAP",
     label: "MANDAP / STAGE",
-    x: 22.0,
-    y: -2.2,
-    width: 14.0,
-    depth: 3.0,
+    x: 10.5,
+    y: -2.8,
+    width: 11.0,
+    depth: 3.2,
   },
   doors: [
-    { id: "DOOR_NW", label: "DOOR", x: -0.2, y: -1.2 },
-    { id: "DOOR_NE", label: "DOOR", x: 44.2, y: -1.2 },
-    { id: "DOOR_SW", label: "DOOR", x: -0.2, y: 17.2 },
-    { id: "DOOR_SE", label: "DOOR", x: 44.2, y: 17.2 },
+    { id: "DOOR_ENTRANCE_W", label: "DOOR", x: 9.2, y: 47.0 },
+    { id: "DOOR_ENTRANCE_E", label: "DOOR", x: 11.8, y: 47.0 },
   ],
   heaters: [
-    { id: "HEATER_1", label: "Heater W", x: 12.0, y: 8.0 },
-    { id: "HEATER_2", label: "Heater C", x: 22.0, y: 8.0 },
-    { id: "HEATER_3", label: "Heater E", x: 32.0, y: 8.0 },
+    { id: "HEATER_NW", label: "Heater NW", x: -1.8, y: 10.0 },
+    { id: "HEATER_SW", label: "Heater SW", x: -1.8, y: 32.0 },
+    { id: "HEATER_NE", label: "Heater NE", x: 22.8, y: 10.0 },
+    { id: "HEATER_SE", label: "Heater SE", x: 22.8, y: 32.0 },
   ],
   aisles: [
-    { id: "AISLE_WEST", label: "West Side Aisle", xMin: -1.2, xMax: 0.4, yMin: -0.5, yMax: 16.5 },
-    { id: "AISLE_EAST", label: "East Side Aisle", xMin: 43.6, xMax: 45.2, yMin: -0.5, yMax: 16.5 },
-    { id: "AISLE_CENTER_H", label: "Central Cross Aisle", xMin: -1.2, xMax: 45.2, yMin: 7.5, yMax: 8.5 },
-    { id: "AISLE_FRONT_H", label: "Mandap Front Aisle", xMin: -1.2, xMax: 45.2, yMin: -0.5, yMax: 0.4 },
+    { id: "AISLE_BRIDE_WALK", label: "Central Aisle", xMin: 9.0, xMax: 12.0, yMin: -1.2, yMax: 47.0 },
+    { id: "AISLE_CROSS", label: "Cross Aisle", xMin: -1.2, xMax: 22.2, yMin: 20.0, yMax: 22.0 },
+    { id: "AISLE_WEST", label: "West Side Aisle", xMin: -1.2, xMax: 0.4, yMin: -1.2, yMax: 47.0 },
+    { id: "AISLE_EAST", label: "East Side Aisle", xMin: 20.6, xMax: 22.2, yMin: -1.2, yMax: 47.0 },
   ],
 };
