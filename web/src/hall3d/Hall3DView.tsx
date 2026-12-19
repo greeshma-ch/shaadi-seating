@@ -52,13 +52,13 @@ class CanvasErrorBoundary extends Component<
   }
 }
 
+/** Champagne (available), blush (filling), terracotta (full). */
 function tableFillColor(used: number, capacity: number, dimmed: boolean): string {
-  if (dimmed) return "#D8CEC4";
-  if (used === 0) return "#FAF5EE";
+  if (dimmed) return "#6E555E";
   const ratio = used / Math.max(1, capacity);
-  if (ratio >= 0.95) return "#5C162E";
-  if (ratio >= 0.6) return "#E6A93B";
-  return "#F6DFB2";
+  if (ratio >= 0.95) return "#B8533C"; // terracotta (full)
+  if (ratio >= 0.6) return "#E8A8B4";  // blush (filling)
+  return "#F3E1C0";                    // champagne (available)
 }
 
 function InstancedChairs({ tables, sideFilter }: { tables: Table[]; sideFilter: string }) {
@@ -76,7 +76,7 @@ function InstancedChairs({ tables, sideFilter }: { tables: Table[]; sideFilter: 
     let idx = 0;
     for (const t of tables) {
       const dimmed = sideFilter !== "all" && t.side !== sideFilter;
-      color.set(dimmed ? "#C8BEB4" : "#8A5A44");
+      color.set(dimmed ? "#59444B" : "#C9A882");
       for (let s = 0; s < t.capacity; s++) {
         const pos = seatPosition(t, s);
         dummy.position.set(pos.x, 0.25, pos.z);
@@ -110,34 +110,67 @@ function MandapMesh() {
 
   return (
     <group position={[x, 0, y]}>
-      {/* Raised stage */}
+      {/* Warm point lights making the mandap the brightest focal point */}
+      <pointLight position={[0, 3.0, 0]} color="#FFE3B3" intensity={18} distance={26} />
+      <pointLight position={[-4.5, 2.5, 1.2]} color="#FFD194" intensity={8} distance={14} />
+      <pointLight position={[4.5, 2.5, 1.2]} color="#FFD194" intensity={8} distance={14} />
+
+      {/* Ivory & champagne raised platform */}
       <mesh position={[0, 0.25, 0]}>
         <boxGeometry args={[width, 0.5, depth]} />
-        <meshStandardMaterial color="#5C162E" />
+        <meshStandardMaterial color="#FFF6E8" emissive="#F4E4C8" emissiveIntensity={0.35} />
       </mesh>
-      {/* 4 pillars + marigold garlands */}
+
+      {/* Gold-trimmed pillars with marigold & leafy greenery garlands */}
       {pillarOffsets.map(([px, pz], i) => (
         <group key={i} position={[px, 2.1, pz]}>
           <mesh>
             <cylinderGeometry args={[0.2, 0.24, 3.2, 10]} />
-            <meshStandardMaterial color="#E09F3E" />
+            <meshStandardMaterial color="#F4E4C8" emissive="#D4AF37" emissiveIntensity={0.2} />
           </mesh>
-          <mesh position={[0, 1.1, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.32, 0.09, 6, 12]} />
-            <meshStandardMaterial color="#F28C28" />
+          {/* Gold capital trim */}
+          <mesh position={[0, 1.5, 0]}>
+            <cylinderGeometry args={[0.28, 0.22, 0.2, 10]} />
+            <meshStandardMaterial color="#D4AF37" emissive="#D4AF37" emissiveIntensity={0.35} />
+          </mesh>
+          {/* Marigold garland */}
+          <mesh position={[0, 1.05, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.32, 0.08, 6, 12]} />
+            <meshStandardMaterial color="#F29F24" emissive="#F29F24" emissiveIntensity={0.25} />
+          </mesh>
+          {/* Leafy greenery garland */}
+          <mesh position={[0, 0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.3, 0.07, 6, 12]} />
+            <meshStandardMaterial color="#4A7C44" />
           </mesh>
         </group>
       ))}
-      {/* Canopy */}
+
+      {/* Ivory canopy */}
       <mesh position={[0, 3.8, 0]}>
         <boxGeometry args={[width + 0.4, 0.22, depth + 0.4]} />
-        <meshStandardMaterial color="#7A1D3D" />
+        <meshStandardMaterial color="#FFF6E8" emissive="#FFE3B3" emissiveIntensity={0.3} />
       </mesh>
-      {/* Front marigold garland */}
-      <mesh position={[0, 3.55, depth / 2]}>
-        <torusGeometry args={[1.4, 0.1, 6, 16, Math.PI]} />
-        <meshStandardMaterial color="#F4A62A" />
+
+      {/* Front marigold & leaf swags */}
+      <mesh position={[0, 3.52, depth / 2]}>
+        <torusGeometry args={[1.5, 0.1, 6, 16, Math.PI]} />
+        <meshStandardMaterial color="#F29F24" emissive="#F29F24" emissiveIntensity={0.25} />
       </mesh>
+      <mesh position={[-3.2, 3.55, depth / 2]}>
+        <torusGeometry args={[1.1, 0.08, 6, 12, Math.PI]} />
+        <meshStandardMaterial color="#4A7C44" />
+      </mesh>
+      <mesh position={[3.2, 3.55, depth / 2]}>
+        <torusGeometry args={[1.1, 0.08, 6, 12, Math.PI]} />
+        <meshStandardMaterial color="#4A7C44" />
+      </mesh>
+
+      <Html position={[0, 4.5, 0]} center distanceFactor={28}>
+        <div className="whitespace-nowrap rounded-full border border-[#D4AF37] bg-[#FFF6E8]/95 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#4A1C2C] shadow">
+          MANDAP
+        </div>
+      </Html>
     </group>
   );
 }
@@ -172,7 +205,6 @@ function CameraRig({
       const dz = mandap.y - seat.z;
       const len = Math.max(0.1, Math.hypot(dx, dz));
       desiredPos.current.set(seat.x, seat.y, seat.z);
-      // Put OrbitControls target 2m in front of the seat toward the mandap so drag looks 360°
       desiredTarget.current.set(seat.x + (dx / len) * 2.0, 1.15, seat.z + (dz / len) * 2.0);
     } else {
       desiredPos.current.set(22, 17, 27);
@@ -203,6 +235,8 @@ function CameraRig({
         transitioning.current = false;
       }
     }
+    // Keep camera inside hall bounds above floor
+    camera.position.y = Math.max(0.6, Math.min(32, camera.position.y));
     ctrl.update();
   });
 
@@ -210,11 +244,12 @@ function CameraRig({
     <OrbitControls
       ref={controlsRef}
       enableDamping={!prefersReducedMotion}
+      dampingFactor={0.08}
       autoRotate={!seatMode && !prefersReducedMotion}
-      autoRotateSpeed={0.45}
-      maxPolarAngle={seatMode ? Math.PI * 0.85 : Math.PI / 2 - 0.05}
+      autoRotateSpeed={0.4}
+      maxPolarAngle={seatMode ? Math.PI * 0.82 : Math.PI / 2 - 0.04}
       minDistance={seatMode ? 0.5 : 8}
-      maxDistance={seatMode ? 4 : 55}
+      maxDistance={seatMode ? 4 : 42}
     />
   );
 }
@@ -320,7 +355,7 @@ export default function Hall3DView({
 
   return (
     <div className="space-y-4">
-      {/* Controls bar */}
+      {/* Controls & colour-blind legend */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {(["all", "bride", "groom"] as const).map((side) => (
@@ -344,7 +379,7 @@ export default function Hall3DView({
             <button
               type="button"
               onClick={() => setSeatMode(false)}
-              className="min-h-[44px] rounded-lg bg-[#D99B26] px-4 text-xs font-semibold text-[#2D1606]"
+              className="min-h-[44px] rounded-lg bg-[#D4AF37] px-4 text-xs font-semibold text-[#24101C]"
             >
               Back to hall
             </button>
@@ -361,39 +396,71 @@ export default function Hall3DView({
 
       {/* Main 3D Canvas + Side Panel */}
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="relative h-[340px] w-full overflow-hidden rounded-2xl border border-[#E2D0BA] bg-[#2B0B16] sm:h-[420px] lg:col-span-2">
+        <div className="relative h-[340px] w-full overflow-hidden rounded-2xl border border-[#E2D0BA] bg-[#24101C] sm:h-[420px] lg:col-span-2">
           <CanvasErrorBoundary fallback={fallbackView}>
             <Canvas
               dpr={[1, 1.5]}
               shadows={false}
-              camera={{ position: [22, 17, 27], fov: 50, near: 0.2, far: 120 }}
+              camera={{ position: [22, 17, 27], fov: 50, near: 0.2, far: 110 }}
             >
-              <color attach="background" args={["#2B0B16"]} />
-              <ambientLight intensity={0.75} />
-              <directionalLight position={[15, 25, 10]} intensity={0.9} />
+              <color attach="background" args={["#24101C"]} />
+              <ambientLight intensity={0.45} color="#FFD9C0" />
+              <directionalLight position={[15, 22, 12]} intensity={0.55} color="#FFE7CC" />
 
-              {/* Hall floor */}
+              {/* Warm dusk hall floor */}
               <mesh position={[22, 0, 8]} rotation={[-Math.PI / 2, 0, 0]}>
                 <planeGeometry args={[56, 30]} />
-                <meshStandardMaterial color="#EFE2D0" />
+                <meshStandardMaterial color="#3B232D" />
               </mesh>
 
-              <MandapMesh />
-
-              {/* Doors */}
-              {VENUE_FIXTURES.doors.map((d) => (
-                <mesh key={d.id} position={[d.x, 1.2, d.y]}>
-                  <boxGeometry args={[1.6, 2.4, 0.35]} />
-                  <meshStandardMaterial color="#5C162E" />
+              {/* Lighter aisle runners from shared venueFixtures */}
+              {VENUE_FIXTURES.aisles.map((a) => (
+                <mesh
+                  key={a.id}
+                  position={[(a.xMin + a.xMax) / 2, 0.015, (a.yMin + a.yMax) / 2]}
+                  rotation={[-Math.PI / 2, 0, 0]}
+                >
+                  <planeGeometry args={[a.xMax - a.xMin, a.yMax - a.yMin]} />
+                  <meshStandardMaterial color="#EFE2D0" />
                 </mesh>
               ))}
 
-              {/* Heaters as glowing cones */}
+              <MandapMesh />
+
+              {/* Floating Bride / Groom side labels */}
+              <Html position={[10, 2.2, 16.4]} center distanceFactor={28}>
+                <div className="whitespace-nowrap rounded-full bg-[#4A1C2C]/90 px-2 py-0.5 text-[10px] font-semibold text-[#F3E1C0]">
+                  Bride side
+                </div>
+              </Html>
+              <Html position={[34, 2.2, 16.4]} center distanceFactor={28}>
+                <div className="whitespace-nowrap rounded-full bg-[#4A1C2C]/90 px-2 py-0.5 text-[10px] font-semibold text-[#F3E1C0]">
+                  Groom side
+                </div>
+              </Html>
+
+              {/* Doors */}
+              {VENUE_FIXTURES.doors.map((d) => (
+                <group key={d.id} position={[d.x, 1.2, d.y]}>
+                  <mesh>
+                    <boxGeometry args={[1.6, 2.4, 0.35]} />
+                    <meshStandardMaterial color="#5C162E" />
+                  </mesh>
+                  <Html position={[0, 1.7, 0]} center distanceFactor={28}>
+                    <div className="whitespace-nowrap rounded bg-[#24101C]/90 px-1.5 py-0.5 text-[9px] font-semibold text-[#F3E1C0]">
+                      Door
+                    </div>
+                  </Html>
+                </group>
+              ))}
+
+              {/* Heaters as glowing warm cones */}
               {VENUE_FIXTURES.heaters.map((h) => (
                 <group key={h.id} position={[h.x, 0.9, h.y]}>
+                  <pointLight position={[0, 0.8, 0]} color="#FF9E44" intensity={4} distance={10} />
                   <mesh>
                     <coneGeometry args={[0.45, 1.8, 10]} />
-                    <meshStandardMaterial color="#E07A22" emissive="#FF8C24" emissiveIntensity={0.8} />
+                    <meshStandardMaterial color="#E07A22" emissive="#FF9436" emissiveIntensity={0.85} />
                   </mesh>
                 </group>
               ))}
@@ -401,16 +468,17 @@ export default function Hall3DView({
               {/* Instanced chairs */}
               <InstancedChairs tables={tables} sideFilter={sideFilter} />
 
-              {/* Tables + highlight rings + draught streaks */}
+              {/* Tables + seat counts + gold selection lift + moved/added highlights */}
               {tables.map((t) => {
                 const used = seatsByTable.get(t.id) ?? 0;
                 const dimmed = sideFilter !== "all" && t.side !== sideFilter;
                 const color = tableFillColor(used, t.capacity, dimmed);
                 const isSelected = t.id === selectedTable?.id;
                 const badge = highlightBadges.get(t.id);
+                const liftY = isSelected ? 0.14 : 0;
 
                 return (
-                  <group key={t.id} position={[t.x, 0, t.y]}>
+                  <group key={t.id} position={[t.x, liftY, t.y]}>
                     <mesh
                       position={[0, 0.55, 0]}
                       onClick={(e) => {
@@ -424,9 +492,28 @@ export default function Hall3DView({
 
                     {isSelected && (
                       <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                        <ringGeometry args={[1.05, 1.25, 20]} />
-                        <meshBasicMaterial color="#D99B26" />
+                        <ringGeometry args={[1.05, 1.28, 20]} />
+                        <meshBasicMaterial color="#D4AF37" />
                       </mesh>
+                    )}
+
+                    {/* Seats used / capacity label on selected or highlighted tables, or compact count */}
+                    {(isSelected || !seatMode) && (
+                      <Html position={[0, 1.05, 0]} center distanceFactor={24}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTableAndFly(t.id)}
+                          className={`whitespace-nowrap rounded px-1 py-0.5 text-[8px] font-bold leading-none shadow ${
+                            isSelected
+                              ? "bg-[#D4AF37] text-[#24101C]"
+                              : "bg-[#24101C]/80 text-[#F3E1C0]"
+                          }`}
+                        >
+                          {t.id} {used}/{t.capacity}
+                          {t.wheelchair_spots > 0 ? " ♿" : ""}
+                          {t.draught ? " 〰" : ""}
+                        </button>
+                      </Html>
                     )}
 
                     {badge && (
@@ -439,12 +526,12 @@ export default function Hall3DView({
                                 ? "#C96B00"
                                 : badge.kind === "to"
                                 ? "#1D6B3A"
-                                : "#E09F3E"
+                                : "#D4AF37"
                             }
                           />
                         </mesh>
                         <Html position={[0, 1.85, 0]} center distanceFactor={18}>
-                          <div className="whitespace-nowrap rounded bg-[#2E131B]/90 px-1.5 py-0.5 text-[10px] font-semibold text-[#FAF5EE] shadow">
+                          <div className="whitespace-nowrap rounded bg-[#24101C]/95 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFF6E8] shadow">
                             {badge.labels.join(" · ")}
                           </div>
                         </Html>
@@ -472,7 +559,7 @@ export default function Hall3DView({
           </CanvasErrorBoundary>
 
           {/* Subtle HUD */}
-          <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[#2E131B]/80 px-2 py-1 text-[10px] text-[#F6DFB2]">
+          <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[#24101C]/85 px-2 py-1 text-[10px] text-[#F3E1C0]">
             {seatMode ? `Seat ${seatIndex + 1} · Drag to look 360°` : "Tap any table to sit"} ·{" "}
             {perf.triangles.toLocaleString()} tris · {perf.fps} fps
           </div>
@@ -510,7 +597,6 @@ export default function Hall3DView({
                 </p>
               </div>
 
-              {/* Chair picker */}
               {seatMode && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold text-[#5C162E]">Chair view</p>
@@ -569,7 +655,6 @@ export default function Hall3DView({
                 )}
               </div>
 
-              {/* Rules affecting this table */}
               {tableRules.length > 0 && (
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-[#5C162E]">Rules at this table</p>
@@ -587,4 +672,3 @@ export default function Hall3DView({
     </div>
   );
 }
-

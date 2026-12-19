@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { VENUE_FIXTURES } from "../map/venueFixtures.ts";
 import {
@@ -51,5 +52,24 @@ test("rulesAffectingTable returns only rules touching units at that table", () =
     ]
   );
   assert.deepEqual(out, ["Hard apart: Kapoor Party & Mehta Party"]);
+});
+
+test("no table or its chairs overlap any aisle band in sampleEvent", () => {
+  const sample = JSON.parse(
+    readFileSync(new URL("../data/sampleEvent.json", import.meta.url), "utf-8")
+  ) as { tables: Array<{ id: string; x: number; y: number }> };
+  const clearance = 1.45; // table + chair radius in metres
+
+  for (const t of sample.tables) {
+    for (const aisle of VENUE_FIXTURES.aisles) {
+      const overlapsX = t.x + clearance > aisle.xMin && t.x - clearance < aisle.xMax;
+      const overlapsY = t.y + clearance > aisle.yMin && t.y - clearance < aisle.yMax;
+      assert.equal(
+        overlapsX && overlapsY,
+        false,
+        `Table ${t.id} (${t.x}, ${t.y}) overlaps ${aisle.id}`
+      );
+    }
+  }
 });
 
