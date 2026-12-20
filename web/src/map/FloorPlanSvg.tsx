@@ -340,18 +340,6 @@ export function FloorPlanSvg({
                     {used}/{table.capacity}
                   </text>
                 )}
-                {guestMode && isSelected && (
-                  <text
-                    x={cx}
-                    y={cy + 36}
-                    textAnchor="middle"
-                    fill="#5C162E"
-                    fontSize={8.5}
-                    fontWeight="700"
-                  >
-                    Your table
-                  </text>
-                )}
                 {table.wheelchair_spots > 0 && (
                   <g transform={`translate(${cx + 13}, ${cy - 18})`}>
                     <circle r={7} fill="#FAF5EE" stroke="#5C162E" strokeWidth={1} />
@@ -416,6 +404,39 @@ export function FloorPlanSvg({
               />
             </g>
           )}
+
+          {guestMode &&
+            selectedTableId &&
+            (() => {
+              const sel = tables.find((t) => t.id === selectedTableId);
+              if (!sel) return null;
+              const scx = toSvgX(sel.x);
+              const scy = toSvgY(sel.y);
+              return (
+                <g pointerEvents="none">
+                  <rect
+                    x={scx - 26}
+                    y={scy - 38}
+                    width={52}
+                    height={13}
+                    rx={4}
+                    fill="#5C162E"
+                    stroke="#D4AF37"
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={scx}
+                    y={scy - 28.5}
+                    textAnchor="middle"
+                    fill="#FFF6E8"
+                    fontSize={8}
+                    fontWeight="700"
+                  >
+                    Your table
+                  </text>
+                </g>
+              );
+            })()}
         </svg>
       </div>
     </div>

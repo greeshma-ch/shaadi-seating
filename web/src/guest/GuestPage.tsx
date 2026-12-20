@@ -222,7 +222,7 @@ export function GuestPage() {
                 maxLength={12}
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="Enter 8-character code (or try DEMO2026)"
+                placeholder="Enter your code"
                 autoComplete="off"
                 className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-base tracking-wider text-[#2E131B] uppercase focus:border-[#5C162E] focus:outline-none"
               />
