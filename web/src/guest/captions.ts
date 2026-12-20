@@ -1,21 +1,21 @@
 export const PLAYFUL_CAPTIONS: readonly string[] = [
-  "Chalo! Table {table} par aapki kursi aur garam chai wait kar rahi hai. 🌸",
+  "Chalo! Table {table} par aapki kursi aapka intezar kar rahi hai. 🌸",
   "Shaadi ki shaan aap se hai - Table {table} aapke intezar mein hai! 🌼",
-  "Swagat hai! Table {table} par baithiye, dulha-dulhan ki entry shuru hone wali hai.",
+  "Swagat hai! Table {table} par baithiye aur shaadi ka maza lijiye. 🌼",
   "Aap aa gaye, toh raunak aa gayi! Seedha Table {table} ki taraf chaliye. 💐",
-  "Table {table} par aapki jagah taiyaar hai - ab bas mithai aur dance baaki hai!",
+  "Table {table} par aapki jagah taiyaar hai - ab bas khushiyan baant lijiye!",
   "Khushiyan double ho gayi! Aapki family ke liye Table {table} sajaya gaya hai. 🌺",
-  "Barat ke shor se seedha Table {table} ke sukoon tak - aapka swagat hai!",
+  "Shor-sharabe se seedha Table {table} ke sukoon tak - swagat hai!",
   "Table {table} aapka adda hai aaj shaam - milte hain mandap ke paas! 🌸",
   "Genda phool aur khushiyan - aapki seat Table {table} par reserved hai. 🌼",
   "Aa jaiye! Table {table} par baithkar shaadi ki har rasam ka maza lijiye.",
-  "Sangeet ka josh aur pyari baatein - Table {table} par aapka intezar hai! 💐",
+  "Hansi-khushi aur pyari baatein - Table {table} par aapka intezar hai! 💐",
   "Bade pyar se Table {table} aapke liye chuna gaya hai - chaliye chalte hain! 🌸",
 ];
 
 export const CALM_CAPTIONS: readonly string[] = [
   "Aapka hardik swagat hai. Aapke liye aaramdayak jagah Table {table} par rakhi hai. 🌸",
-  "Kripya Table {table} par aaram se baithiye - aane-jaane ka rasta saaf aur aasan hai.",
+  "Kripya Table {table} par aaram se baithiye. Hum aapka swagat karne ke liye taiyaar hain.",
   "Aapki suvidha hamari prathmikta hai. Aapki seat Table {table} par tay hai. 🌼",
 ];
 
