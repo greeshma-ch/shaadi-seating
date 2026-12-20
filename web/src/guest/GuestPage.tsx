@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import sampleData from "../data/sampleEvent.json";
 import { FloorPlanSvg } from "../map/FloorPlanSvg";
-import { checkInGuest, type CheckInResponse } from "../planner/api";
+import { API_BASE_URL, checkInGuest, type CheckInResponse } from "../planner/api";
 import type { EventOverview, Table, Unit } from "../planner/types";
 import { selectGuestCaption } from "./captions";
+import { DEMO_CODES, resolveBundledDemoCode } from "./demoCodes";
 import { buildGuestDirections } from "./directions";
 import { consumeAndCleanGuestUrl, ensureCleanGuestUrl } from "./guestUrl";
 import { findGuestPath } from "./pathfinder";
@@ -20,9 +21,10 @@ export function GuestPage() {
   const [initialUrl] = useState(() =>
     typeof window !== "undefined"
       ? consumeAndCleanGuestUrl(window.location, window.history)
-      : { eventId: "event-hall-v2", code: "" }
+      : { eventId: "event-hall-v2", code: "", isSample: false }
   );
   const [eventId] = useState(initialUrl.eventId);
+  const isSampleMode = !API_BASE_URL || initialUrl.isSample;
   const [codeInput, setCodeInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -78,41 +80,23 @@ export function GuestPage() {
     setErrorMsg(null);
     setShow3D(false);
 
-    // Bundled sample demo code works offline with zero API writes.
-    if (cleanCode === "DEMO2026") {
-      const demoUnit = SAMPLE_OVERVIEW.units.find((u) => u.demoCode === "DEMO2026");
-      const assignedTid = demoUnit
-        ? SAMPLE_OVERVIEW.plan?.assignments.find(([uid]) => uid === demoUnit.id)?.[1]
-        : undefined;
-      const demoTable = SAMPLE_OVERVIEW.tables.find((t) => t.id === assignedTid);
-      setCodeInput("");
-      if (demoUnit && demoTable) {
+    // Bundled sample demo codes work only in bundled sample mode, with zero API calls.
+    if (isSampleMode) {
+      const demoResp = resolveBundledDemoCode(cleanCode, SAMPLE_OVERVIEW);
+      if (demoResp) {
+        setCodeInput("");
         setIsDemoMode(true);
-        openWelcomeForResult(
-          {
-            eventId: SAMPLE_OVERVIEW.eventId,
-            unit: { label: demoUnit.label, size: demoUnit.size, needs: demoUnit.needs },
-            table: {
-              label: demoTable.label ?? demoTable.id,
-              x: demoTable.x,
-              y: demoTable.y,
-              capacity: demoTable.capacity,
-              wheelchair_spots: demoTable.wheelchair_spots,
-              side: demoTable.side,
-            },
-            tables: SAMPLE_OVERVIEW.tables.map((t) => ({
-              label: t.label ?? t.id,
-              x: t.x,
-              y: t.y,
-              capacity: t.capacity,
-              wheelchair_spots: t.wheelchair_spots,
-              side: t.side,
-            })),
-          },
-          true
-        );
+        openWelcomeForResult(demoResp, true);
         return;
       }
+    }
+
+    // Never send a bundled demo code to the live check-in API.
+    if ((DEMO_CODES as readonly string[]).includes(cleanCode)) {
+      setCodeInput("");
+      setResult(null);
+      setErrorMsg("We couldn't find that code. Please check your invitation card or ask an usher.");
+      return;
     }
 
     setLoading(true);
@@ -234,7 +218,7 @@ export function GuestPage() {
                 maxLength={12}
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder="Enter 8-character code (or DEMO2026)"
+                placeholder="Enter 8-character code (or try DEMO2026)"
                 autoComplete="off"
                 className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-base tracking-wider text-[#2E131B] uppercase focus:border-[#5C162E] focus:outline-none"
               />
@@ -248,6 +232,12 @@ export function GuestPage() {
               {loading ? "Checking…" : "Find my table"}
             </button>
           </form>
+
+          {isSampleMode && (
+            <p className="mt-2.5 text-xs text-[#6E4942]">
+              Try a demo code: {DEMO_CODES.join(", ")}
+            </p>
+          )}
 
           {errorMsg && (
             <p role="alert" className="mt-3 rounded-lg bg-[#FDF2F2] px-3 py-2 text-sm font-medium text-[#8B1E24]">
@@ -305,6 +295,7 @@ export function GuestPage() {
                     selectedTableId={result.table.label}
                     onSelectTable={() => {}}
                     pathPoints={pathPoints}
+                    guestMode={true}
                   />
                 </div>
                 <div className="space-y-3">

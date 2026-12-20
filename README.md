@@ -10,7 +10,15 @@ Bedrock. Remove anything from this list that is not actually built.
 List them here (required by the rules), for example Antigravity and Claude Code.
 
 ## Run locally
-To be filled from the working commands.
+`npm --prefix web run dev` (or `npm --prefix web run preview -- --host` for phone testing).
+
+## Try it (signed-out sample mode)
+Open `?guest=1&sample=1` (or `?guest=1` without `VITE_API_URL`) and enter one of the 5 bundled demo codes (no API calls):
+- `DEMO2026` - playful caption, mid-hall left of aisle
+- `DEMOMELA` - playful caption, large family right of aisle near entrance
+- `DEMOBARAAT` - playful caption, small family near mandap
+- `DEMOCALM` - calm caption, elderly family
+- `DEMOWHEEL` - calm caption, wheelchair family (aisles-only path)
 
 ## Measured Evals (Summary)
 See [EVALS.md](EVALS.md) for full tables and limits.

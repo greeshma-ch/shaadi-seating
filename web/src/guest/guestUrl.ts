@@ -26,12 +26,13 @@ export function ensureCleanGuestUrl(loc: LocationLike, hist: HistoryLike): void 
 export function consumeAndCleanGuestUrl(
   loc: LocationLike,
   hist: HistoryLike
-): { eventId: string; code: string } {
+): { eventId: string; code: string; isSample: boolean } {
   const params = new URLSearchParams(loc.search);
   const rawEvent = params.get("event")?.trim() ?? "";
   const rawCode = params.get("code")?.trim().toUpperCase() ?? "";
+  const isSample = params.get("sample") === "1";
   const eventId = VALID_EVENT_RE.test(rawEvent) ? rawEvent : "event-hall-v2";
 
   ensureCleanGuestUrl(loc, hist);
-  return { eventId, code: rawCode };
+  return { eventId, code: rawCode, isSample };
 }

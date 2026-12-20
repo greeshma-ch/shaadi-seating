@@ -157,9 +157,21 @@ def test_upload_ignores_seeded_codes_rotate_invalidates_and_checkin_flow(monkeyp
     target_entry = next(c for c in codes if c["label"] == ev.units[0].label)
     assert target_entry["code"] != old_seeded_code
 
-    # Malformed, missing, unknown, and DEMO2026 codes all return identical generic 404
+    # Malformed, missing, unknown, and all 5 bundled demo codes return identical generic 404
     expected_404 = {"error": "Invalid or unknown check-in code"}
-    for bad_body in ["", "{}", json.dumps({"code": ""}), json.dumps({"code": "SHORT"}), json.dumps({"code": "DEMO2026"}), json.dumps({"code": old_seeded_code}), json.dumps({"code": "ZZZZZZZZ"})]:
+    for bad_body in [
+        "",
+        "{}",
+        json.dumps({"code": ""}),
+        json.dumps({"code": "SHORT"}),
+        json.dumps({"code": "DEMO2026"}),
+        json.dumps({"code": "DEMOMELA"}),
+        json.dumps({"code": "DEMOBARAAT"}),
+        json.dumps({"code": "DEMOCALM"}),
+        json.dumps({"code": "DEMOWHEEL"}),
+        json.dumps({"code": old_seeded_code}),
+        json.dumps({"code": "ZZZZZZZZ"}),
+    ]:
         r = api_app.lambda_handler(
             {"requestContext": {"http": {"method": "POST", "path": f"/events/{ev.id}/checkin"}}, "pathParameters": {"id": ev.id}, "body": bad_body},
             None,

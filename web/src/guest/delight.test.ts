@@ -7,6 +7,7 @@ import {
   selectGuestCaption,
   splitCaptionEmojiParts,
 } from "./captions.ts";
+import { DEMO_CODES, resolveBundledDemoCode } from "./demoCodes.ts";
 import { buildGuestDirections } from "./directions.ts";
 import { findGuestPath } from "./pathfinder.ts";
 import {
@@ -171,4 +172,50 @@ test("confetti respects 60-particle cap, <2.5s duration, 3-slow-frame abort, and
   assert.equal(getNextTrapElement(items, "btn3", false), "btn1");
   assert.equal(getNextTrapElement(items, "btn1", true), "btn3");
   assert.equal(getNextTrapElement(items, "btn2", false), "btn3");
+});
+
+test("all 5 bundled demo codes map to distinct tables, paths, caption groups, and contain non-real-code chars", () => {
+  const sample = JSON.parse(
+    readFileSync(new URL("../data/sampleEvent.json", import.meta.url), "utf-8")
+  );
+  const seenTables = new Set<string>();
+  const seenPaths = new Set<string>();
+
+  for (const code of DEMO_CODES) {
+    assert.ok(/[0O1IL]/.test(code), `${code} must contain a char excluded from real codes (0/O/1/I/L)`);
+    const resp = resolveBundledDemoCode(code, sample);
+    assert.ok(resp, `Expected resolution for ${code}`);
+    assert.equal(seenTables.has(resp.table.label), false, `Duplicate table for ${code}`);
+    seenTables.add(resp.table.label);
+
+    const isWheelchair = resp.unit.needs.includes("wheelchair");
+    const path = findGuestPath(resp.table, resp.tables, isWheelchair);
+    assert.ok(path.length >= 2);
+    const pathSig = path.map((p) => `${p.x},${p.y}`).join(";");
+    assert.equal(seenPaths.has(pathSig), false, `Duplicate path for ${code}`);
+    seenPaths.add(pathSig);
+
+    const cap = selectGuestCaption({
+      tableLabel: resp.table.label,
+      needs: resp.unit.needs,
+      isDemo: true,
+    });
+    const isCalmCode = code === "DEMOCALM" || code === "DEMOWHEEL";
+    const expectedBank = isCalmCode ? CALM_CAPTIONS : PLAYFUL_CAPTIONS;
+    assert.ok(
+      expectedBank.some((tmpl) => tmpl.replace("{table}", resp.table.label) === cap),
+      `Caption for ${code} came from wrong bank: ${cap}`
+    );
+
+    const dirs = buildGuestDirections({
+      table: resp.table,
+      allTables: resp.tables,
+      pathPoints: path,
+      isWheelchair,
+    });
+    if (isWheelchair) {
+      assert.ok(dirs.some((d) => d === "This route stays in the aisles."));
+      assert.ok(dirs.some((d) => d.startsWith("Wheelchair spots at this table:")));
+    }
+  }
 });

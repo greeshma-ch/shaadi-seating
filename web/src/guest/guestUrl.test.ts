@@ -19,7 +19,7 @@ function makeMockEnv(initialSearch: string, pathname = "/") {
 test("consumeAndCleanGuestUrl strips code and event from URL immediately", () => {
   const { loc, hist, calls } = makeMockEnv("?guest=1&event=event-hall-v2&code=ab23cd45");
   const out = consumeAndCleanGuestUrl(loc, hist);
-  assert.deepEqual(out, { eventId: "event-hall-v2", code: "AB23CD45" });
+  assert.deepEqual(out, { eventId: "event-hall-v2", code: "AB23CD45", isSample: false });
   assert.equal(loc.search, "?guest=1");
   assert.deepEqual(calls, ["/?guest=1"]);
 });
