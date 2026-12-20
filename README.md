@@ -53,7 +53,7 @@ flowchart LR
   - `DEMOCALM` — calm caption, elderly family (`Kapoor Party 1` at `C9`, 2 table-mates)
   - `DEMOWHEEL` — calm caption, wheelchair family with aisles-only path (`Nair Party 5` at `B7`, 1 table-mate)
 - **Sample `"Seated with"` list:** in bundled sample mode, the guest page also lists up to 9 family labels seated at the same table (`"Aap in parivaron ke saath baithenge:"` with a `"Sample"` badge). In live mode, this list is neither shown nor requested.
-- **Live planner (passcode-protected):** the planner passcode is kept in SSM Parameter Store and never published. Unlocking with the passcode enables live solves, adding/undoing late families, adding/deleting rules, family search, the `"Demo: no free table"` filler helper, arrival resets, code rotation, and printable QR cards.
+- **Live planner (passcode-protected):** the public site's planner passcode is private, kept in SSM Parameter Store, and never published. Judges can see the planner working in the demo video (`<VIDEO_URL>`) and in the signed-out sample mode, while [Run your own copy](#run-your-own-copy) gives anyone a full planner of their own. Unlocking with the passcode enables live solves, adding/undoing late families, adding/deleting rules, family search, the `"Demo: no free table"` filler helper, arrival resets, code rotation, and printable QR cards.
 
 ## Measured results
 
@@ -106,11 +106,69 @@ npm --prefix web run build
 
 ### Backend deploy (AWS SAM)
 
+See [Run your own copy](#run-your-own-copy) below for full guided deployment, passcode setup, seeding, and frontend wiring steps.
+
+## Run your own copy
+
+To deploy and run a full, unlocked planner of your own:
+
+### 1. Prerequisites
+
+- AWS CLI, AWS SAM CLI, Docker (for the `SolverFunction` container image), Node.js, and Python 3.12.
+
+### 2. Build and deploy the backend
+
 ```bash
-aws ssm put-parameter --name /shaadi-seating/planner-passcode --type SecureString --value "<YOUR_PASSCODE>" --profile <AWS_PROFILE> --region ap-south-1
 sam build --template-file backend/template.yaml
-sam deploy --profile <AWS_PROFILE> --region ap-south-1 --parameter-overrides PasscodeParamName=/shaadi-seating/planner-passcode AmplifyOrigin=https://<YOUR_AMPLIFY_DOMAIN>
+sam deploy --guided --template-file backend/template.yaml
 ```
+
+When prompted by `sam deploy --guided`:
+- **`PasscodeParamName`:** leave the default `/shaadi-seating/planner-passcode` (or enter your chosen SSM parameter path).
+- **`AmplifyOrigin`:** enter your frontend HTTPS origin with no trailing slash (`https://<YOUR_AMPLIFY_DOMAIN>`), or `http://localhost:5173` if running only locally (`http://localhost:5173` and `http://127.0.0.1:5173` are also allowed by `backend/template.yaml`).
+
+Save the `ApiUrl` stack output printed at the end of the deploy.
+
+### 3. Create your own planner passcode
+
+Generate a long random passcode and store it as an SSM `SecureString` at the same `PasscodeParamName` the stack reads, without echoing it. Your planner passcode is yours alone, is never committed, and should be rotated after any demo.
+
+**PowerShell:**
+```powershell
+$env:SHAADI_PASSCODE = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+aws ssm put-parameter --name /shaadi-seating/planner-passcode --type SecureString --value $env:SHAADI_PASSCODE --overwrite --region <AWS_REGION> --profile <AWS_PROFILE>
+```
+
+**Bash:**
+```bash
+export SHAADI_PASSCODE="$(openssl rand -base64 24)"
+aws ssm put-parameter --name /shaadi-seating/planner-passcode --type SecureString --value "$SHAADI_PASSCODE" --overwrite --region <AWS_REGION> --profile <AWS_PROFILE>
+```
+
+### 4. Seed `event-hall-v2` and run the initial solve
+
+With `SHAADI_PASSCODE` set in your environment, run:
+
+```bash
+python scripts/seed_event.py <API_URL>
+```
+
+### 5. Set `VITE_API_URL`, run the web app, and unlock
+
+**PowerShell:**
+```powershell
+npm --prefix web ci
+$env:VITE_API_URL = "<API_URL>"
+npm --prefix web run dev
+```
+
+**Bash:**
+```bash
+npm --prefix web ci
+VITE_API_URL="<API_URL>" npm --prefix web run dev
+```
+
+Open `http://localhost:5173`, paste your own `SHAADI_PASSCODE` into the planner unlock field, and click **Unlock**.
 
 ## AI tools used
 
