@@ -14,9 +14,9 @@ To be filled from the working commands.
 
 ## Measured Evals (Summary)
 See [EVALS.md](EVALS.md) for full tables and limits.
-- **Correctness (60 local runs across 100 / 400 / 800 guests, 20 seeds each):** `0` hard violations, `60/60` proven optimal (mean `0.039 s` / `0.666 s` / `6.020 s`; greedy baseline failed to place `22/60` runs and averaged `1.09`–`11.56` violations on placed runs).
+- **Correctness (60 local runs across ~105 / 400 / 800 guests, 20 seeds each):** `0` hard violations, `60/60` proven optimal (mean `0.039 s` / `0.666 s` / `6.020 s`); the 100-guest runs are slices of a witness plan and the 800-guest runs are two tiled copies of the 400-guest layout. The greedy baseline leaves families unplaced in `22/60` runs and averaged `1.09-11.56` violations on placed runs.
 - **Minimal-move re-plans (20 seeds each on 400 guests):** `0` violations, `20/20` proven optimal, and `20/20` matched the zero-preference minimum for late families of 4 (`mean 0.40` guests), 6 (`mean 1.85` guests), and the forced-move demo (`mean 2.20` guests).
-- **Deployed AWS (`event-hall-v2`, 2048 MB solver Lambda in `ap-south-1`):** warm mean wall-clock `6.267 s` (normal solve), `8.742 s` (add late family), `9.586 s` (rule change `apart`); cold/warm-up solve `17.042 s`.
+- **Deployed AWS (`event-hall-v2`, 2048 MB solver Lambda in `ap-south-1`):** over 3 warm runs each, wall-clock ranges were `4.637-7.475 s` (normal solve), `8.323-9.392 s` (add late family), and `7.900-11.716 s` (rule change `apart`); first run after idle (warm-up) was `17.042 s`.
 
 ## Submission checklist (by Sun 20 Dec, midnight IST)
 - [ ] Public repo, history within the event dates
