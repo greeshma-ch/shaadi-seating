@@ -7,7 +7,7 @@ import {
   selectGuestCaption,
   splitCaptionEmojiParts,
 } from "./captions.ts";
-import { DEMO_CODES, resolveBundledDemoCode } from "./demoCodes.ts";
+import { buildBundledDemoMap, DEMO_CODES, getSampleTableMates, resolveBundledDemoCode } from "./demoCodes.ts";
 import { buildGuestDirections } from "./directions.ts";
 import { findGuestPath } from "./pathfinder.ts";
 import {
@@ -218,4 +218,45 @@ test("all 5 bundled demo codes map to distinct tables, paths, caption groups, an
       assert.ok(dirs.some((d) => d.startsWith("Wheelchair spots at this table:")));
     }
   }
+});
+
+test("getSampleTableMates returns labels only, excludes guest family, and caps at 9", () => {
+  const sample = JSON.parse(
+    readFileSync(new URL("../data/sampleEvent.json", import.meta.url), "utf-8")
+  );
+  for (const code of DEMO_CODES) {
+    const resolved = resolveBundledDemoCode(code, sample);
+    assert.ok(resolved);
+    const mates = getSampleTableMates(code, sample);
+    assert.ok(mates.length >= 1 && mates.length <= 9, `${code} expected 1..9 mates, got ${mates.length}`);
+    assert.ok(!mates.includes(resolved.unit.label), `${code} must exclude own family label`);
+    for (const m of mates) {
+      assert.equal(typeof m, "string");
+      assert.ok(m.length > 0);
+    }
+  }
+
+  assert.deepEqual(getSampleTableMates("UNKNOWN9", sample), []);
+
+  // Synthetic cap check with 12 table-mates
+  const syntheticSample = structuredClone(sample);
+  const firstDemo = buildBundledDemoMap(syntheticSample).DEMO2026;
+  const targetTableId = firstDemo.table.id;
+  syntheticSample.plan.assignments = syntheticSample.plan.assignments.filter(([, tid]) => tid !== targetTableId);
+  syntheticSample.plan.assignments.push([firstDemo.unit.id, targetTableId]);
+  for (let i = 1; i <= 12; i++) {
+    const uid = `U_SYNTH_${i}`;
+    syntheticSample.units.push({
+      id: uid,
+      label: `Synth Family ${i}`,
+      size: 1,
+      side: "shared",
+      needs: [],
+      status: "expected",
+    });
+    syntheticSample.plan.assignments.push([uid, targetTableId]);
+  }
+  const capped = getSampleTableMates("DEMO2026", syntheticSample);
+  assert.equal(capped.length, 9);
+  assert.ok(!capped.includes(firstDemo.unit.label));
 });

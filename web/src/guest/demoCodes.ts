@@ -115,3 +115,29 @@ export function resolveBundledDemoCode(
     })),
   };
 }
+
+/**
+ * Return up to `maxCount` (default 9) labels of other families seated at the same table
+ * in the bundled sample plan (labels only, excluding the guest's own family).
+ */
+export function getSampleTableMates(
+  rawCode: string,
+  sample: SampleData,
+  maxCount = 9
+): string[] {
+  const upper = rawCode.trim().toUpperCase() as DemoCode;
+  if (!DEMO_CODES.includes(upper)) return [];
+  const demoMap = buildBundledDemoMap(sample);
+  const entry = demoMap[upper];
+  if (!entry) return [];
+
+  const unitById = new Map(sample.units.map((u) => [u.id, u]));
+  const mates: string[] = [];
+  for (const [uid, tid] of sample.plan?.assignments ?? []) {
+    if (tid !== entry.table.id || uid === entry.unit.id) continue;
+    const u = unitById.get(uid);
+    if (u) mates.push(u.label);
+    if (mates.length >= maxCount) break;
+  }
+  return mates;
+}

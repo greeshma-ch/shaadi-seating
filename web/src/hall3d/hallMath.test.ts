@@ -6,6 +6,7 @@ import {
   canFitOnRequestedSideWithoutMoving,
   compareTableLabels,
   distanceToMandap,
+  format3DTableLabel,
   formatRuleSummary,
   formatSideBadge,
   formatWheelchairSpots,
@@ -285,5 +286,27 @@ test("canFitOnRequestedSideWithoutMoving checks free seats, draught/wheelchair, 
   assert.equal(validateLateFamilySubmission("Late family 1", ""), "Please choose a side (Bride, Groom, or Either).");
   assert.equal(validateLateFamilySubmission("Late family 1", "bride"), null);
   assert.equal(validateLateFamilySubmission("Late family 1", "either"), null);
+});
+
+test("format3DTableLabel hides counts, needs, and family names in guestMode", () => {
+  const tbl = {
+    id: "T14",
+    label: "B8",
+    side: "bride" as const,
+    wheelchair_spots: 2,
+    draught: true,
+    capacity: 10,
+  };
+  const selectedLabel = format3DTableLabel(tbl, 7, true, true);
+  assert.equal(selectedLabel, "Your table · B8");
+  assert.doesNotMatch(selectedLabel, /\d+\s*\//);
+  assert.doesNotMatch(selectedLabel, /bride|groom|wheelchair|draught/i);
+
+  const otherLabel = format3DTableLabel(tbl, 7, true, false);
+  assert.equal(otherLabel, "B8");
+  assert.doesNotMatch(otherLabel, /\d+\s*\//);
+
+  const plannerLabel = format3DTableLabel(tbl, 7, false, false);
+  assert.match(plannerLabel, /7\/10/);
 });
 

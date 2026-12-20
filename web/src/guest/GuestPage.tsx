@@ -4,7 +4,7 @@ import { FloorPlanSvg } from "../map/FloorPlanSvg";
 import { API_BASE_URL, checkInGuest, type CheckInResponse } from "../planner/api";
 import type { EventOverview, Table, Unit } from "../planner/types";
 import { selectGuestCaption } from "./captions";
-import { DEMO_CODES, resolveBundledDemoCode } from "./demoCodes";
+import { DEMO_CODES, getSampleTableMates, resolveBundledDemoCode } from "./demoCodes";
 import { buildGuestDirections } from "./directions";
 import { consumeAndCleanGuestUrl, ensureCleanGuestUrl } from "./guestUrl";
 import { findGuestPath } from "./pathfinder";
@@ -30,6 +30,7 @@ export function GuestPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<CheckInResponse | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
+  const [seatedWithLabels, setSeatedWithLabels] = useState<string[]>([]);
   const [show3D, setShow3D] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [caption, setCaption] = useState("");
@@ -86,6 +87,7 @@ export function GuestPage() {
       if (demoResp) {
         setCodeInput("");
         setIsDemoMode(true);
+        setSeatedWithLabels(getSampleTableMates(cleanCode, SAMPLE_OVERVIEW, 9));
         openWelcomeForResult(demoResp, true);
         return;
       }
@@ -95,12 +97,14 @@ export function GuestPage() {
     if ((DEMO_CODES as readonly string[]).includes(cleanCode)) {
       setCodeInput("");
       setResult(null);
+      setSeatedWithLabels([]);
       setErrorMsg("We couldn't find that code. Please check your invitation card or ask an usher.");
       return;
     }
 
     setLoading(true);
     setIsDemoMode(false);
+    setSeatedWithLabels([]);
     try {
       const resp = await checkInGuest(targetEventId, cleanCode);
       openWelcomeForResult(resp, false);
@@ -282,6 +286,7 @@ export function GuestPage() {
                   selectedTableId={result.table.label}
                   onSelectTable={() => {}}
                   focusRequest={{ tableId: result.table.label, seq: 1 }}
+                  guestMode={true}
                   onFallbackTo2D={() => setShow3D(false)}
                 />
               </Suspense>
@@ -314,6 +319,23 @@ export function GuestPage() {
                       ))}
                     </ul>
                   </div>
+                  {isSampleMode && isDemoMode && seatedWithLabels.length > 0 && (
+                    <div className="rounded-2xl border border-[#E2D0BA] bg-[#FAF5EE] p-3.5 text-xs text-[#2E131B] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-[#5C162E]">
+                          Aap in parivaron ke saath baithenge:
+                        </p>
+                        <span className="rounded-full bg-[#F2C777] px-2 py-0.5 text-[10px] font-semibold text-[#2D1606]">
+                          Sample
+                        </span>
+                      </div>
+                      <ul className="list-disc space-y-0.5 pl-4">
+                        {seatedWithLabels.map((lbl, idx) => (
+                          <li key={idx}>{lbl}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

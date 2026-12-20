@@ -16,6 +16,7 @@ import type { AddedUnit, MoveDetail, Rule, Table, Unit } from "../planner/types"
 import {
   compareTableLabels,
   distanceToMandap,
+  format3DTableLabel,
   formatSideBadge,
   formatWheelchairSpots,
   isTableDimmed,
@@ -35,6 +36,7 @@ export interface Hall3DViewProps {
   movedDetails?: MoveDetail[];
   addedUnits?: AddedUnit[];
   focusRequest?: { tableId: string; seq: number } | null;
+  guestMode?: boolean;
   onFallbackTo2D: () => void;
 }
 
@@ -451,6 +453,7 @@ export default function Hall3DView({
   movedDetails = [],
   addedUnits = [],
   focusRequest = null,
+  guestMode = false,
 }: Hall3DViewProps) {
   const [seatMode, setSeatMode] = useState(false);
   const [bridesWalk, setBridesWalk] = useState(false);
@@ -573,36 +576,40 @@ export default function Hall3DView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {(["all", "bride", "groom"] as const).map((side) => (
-            <button
-              key={side}
-              type="button"
-              onClick={() => setSideFilter(side)}
-              className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold capitalize ${
-                sideFilter === side
-                  ? "bg-[#5C162E] text-[#FAF5EE]"
-                  : "border border-[#D4BFA8] bg-[#FFFBF5] text-[#5C162E]"
-              }`}
-            >
-              {side === "all" ? "All sides" : `${side} side`}
-            </button>
-          ))}
-        </div>
+        {!guestMode && (
+          <div className="flex flex-wrap items-center gap-2">
+            {(["all", "bride", "groom"] as const).map((side) => (
+              <button
+                key={side}
+                type="button"
+                onClick={() => setSideFilter(side)}
+                className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold capitalize ${
+                  sideFilter === side
+                    ? "bg-[#5C162E] text-[#FAF5EE]"
+                    : "border border-[#D4BFA8] bg-[#FFFBF5] text-[#5C162E]"
+                }`}
+              >
+                {side === "all" ? "All sides" : `${side} side`}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSeatMode(false);
-              setAutoOrbit(false);
-              setBridesWalk(true);
-            }}
-            disabled={bridesWalk}
-            className="min-h-[44px] rounded-lg border border-[#D4AF37] bg-[#FFF6E8] px-4 text-xs font-semibold text-[#5C162E] disabled:opacity-60"
-          >
-            {bridesWalk ? "Walking aisle…" : "Bride's walk"}
-          </button>
+          {!guestMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setSeatMode(false);
+                setAutoOrbit(false);
+                setBridesWalk(true);
+              }}
+              disabled={bridesWalk}
+              className="min-h-[44px] rounded-lg border border-[#D4AF37] bg-[#FFF6E8] px-4 text-xs font-semibold text-[#5C162E] disabled:opacity-60"
+            >
+              {bridesWalk ? "Walking aisle…" : "Bride's walk"}
+            </button>
+          )}
           {(seatMode || bridesWalk) && (
             <button
               type="button"
@@ -686,16 +693,17 @@ export default function Hall3DView({
               <InstancedChairs tables={tables} sideFilter={sideFilter} />
 
               {tables.map((t) => {
-                const used = seatsByTable.get(t.id) ?? 0;
-                const dimmed = isTableDimmed(t.side, sideFilter);
-                const color = tableFillColor(used, t.capacity, dimmed);
+                const used = guestMode ? 0 : (seatsByTable.get(t.id) ?? 0);
+                const dimmed = guestMode ? false : isTableDimmed(t.side, sideFilter);
                 const isSelected = t.id === selectedTable?.id;
-                const badge = highlightBadges.get(t.id);
+                const color = guestMode
+                  ? isSelected
+                    ? "#FFF6E8"
+                    : "#EDE0CC"
+                  : tableFillColor(used, t.capacity, dimmed);
+                const badge = guestMode ? undefined : highlightBadges.get(t.id);
                 const liftY = isSelected ? 0.14 : 0;
-                const sharedTag = t.side === "shared" ? " · Shared" : "";
-                const labelText = `${tableDisplayLabel(t)} ${used}/${t.capacity}${sharedTag}${
-                  t.wheelchair_spots > 0 ? " ♿" : ""
-                }${t.draught ? " 〰" : ""}`;
+                const labelText = format3DTableLabel(t, used, guestMode, isSelected);
                 // Stagger height between inner and outer columns so adjacent labels don't overlap or clip tables/chairs
                 const labelY = isSelected ? 2.0 : t.x === 7.0 || t.x === 14.0 ? 1.75 : 1.4;
 
@@ -705,6 +713,7 @@ export default function Hall3DView({
                       position={[0, 0.55, 0]}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (guestMode && !isSelected) return;
                         handleSelectTableAndFly(t.id);
                       }}
                     >
@@ -784,47 +793,55 @@ export default function Hall3DView({
           </CanvasErrorBoundary>
 
           <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[#24101C]/85 px-2 py-1 text-[10px] text-[#F3E1C0]">
-            {seatMode ? `Seat ${seatIndex + 1} · Drag to look 360°` : "Tap any table to sit"} ·{" "}
-            <span ref={hudPerfRef}>10,206 tris · -- fps</span>
+            {seatMode
+              ? `Seat ${seatIndex + 1} · Drag to look 360°`
+              : guestMode
+              ? "Your table is highlighted"
+              : "Tap any table to sit"}{" "}
+            · <span ref={hudPerfRef}>10,206 tris · -- fps</span>
           </div>
         </div>
 
         {/* Accessible Side Panel + Chair Picker + As Seen From Here */}
         <aside className="space-y-3 rounded-2xl border border-[#E2D0BA] bg-[#FFFBF5] p-4 shadow-sm">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-[#5C162E]">
-            Jump to table (accessible list)
-            <select
-              value={selectedTable?.id ?? ""}
-              onChange={(e) => handleSelectTableAndFly(e.target.value)}
-              className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
-            >
-              {sortedTables.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {tableDisplayLabel(t)} ({seatsByTable.get(t.id) ?? 0}/{t.capacity} seats
-                  {t.side === "shared" ? ", Shared" : ""}
-                  {t.wheelchair_spots > 0 ? ", ♿" : ""}
-                  {t.draught ? ", draughty" : ""})
-                </option>
-              ))}
-            </select>
-          </label>
+          {!guestMode && (
+            <label className="flex flex-col gap-1 text-xs font-semibold text-[#5C162E]">
+              Jump to table (accessible list)
+              <select
+                value={selectedTable?.id ?? ""}
+                onChange={(e) => handleSelectTableAndFly(e.target.value)}
+                className="min-h-[44px] rounded-lg border border-[#D4BFA8] bg-white px-3 text-sm text-[#2E131B]"
+              >
+                {sortedTables.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {tableDisplayLabel(t)} ({seatsByTable.get(t.id) ?? 0}/{t.capacity} seats
+                    {t.side === "shared" ? ", Shared" : ""}
+                    {t.wheelchair_spots > 0 ? ", ♿" : ""}
+                    {t.draught ? ", draughty" : ""})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           {selectedTable && (
             <>
-              <div className="border-t border-[#EFE2D0] pt-3">
+              <div className={guestMode ? "" : "border-t border-[#EFE2D0] pt-3"}>
                 <h3 className="font-serif text-base font-bold text-[#5C162E]">
-                  Table {tableDisplayLabel(selectedTable)}
-                  {selectedTable.label && selectedTable.label !== selectedTable.id && (
+                  {guestMode ? `Your table: ${tableDisplayLabel(selectedTable)}` : `Table ${tableDisplayLabel(selectedTable)}`}
+                  {!guestMode && selectedTable.label && selectedTable.label !== selectedTable.id && (
                     <span className="ml-1.5 text-xs font-normal text-[#8A5A44]">
                       ({selectedTable.id})
                     </span>
                   )}
                 </h3>
-                <p className="text-xs text-[#6E4942]">
-                  {selectedSeatsUsed} / {selectedTable.capacity} seats ·{" "}
-                  {selectedTable.side === "shared" ? "Shared (both sides)" : `${selectedTable.side} side`} ·
-                  warmth {selectedTable.warmth}/2 · {formatWheelchairSpots(selectedTable)}
-                </p>
+                {!guestMode && (
+                  <p className="text-xs text-[#6E4942]">
+                    {selectedSeatsUsed} / {selectedTable.capacity} seats ·{" "}
+                    {selectedTable.side === "shared" ? "Shared (both sides)" : `${selectedTable.side} side`} ·
+                    warmth {selectedTable.warmth}/2 · {formatWheelchairSpots(selectedTable)}
+                  </p>
+                )}
               </div>
 
               {seatMode && (
@@ -861,34 +878,36 @@ export default function Hall3DView({
                 <p>{formatWheelchairSpots(selectedTable)}</p>
               </div>
 
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-[#5C162E]">Seated families</p>
-                {selectedUnits.length === 0 ? (
-                  <p className="text-xs text-[#6E4942]">No families assigned.</p>
-                ) : (
-                  <ul className="space-y-1 text-xs text-[#2E131B]">
-                    {selectedUnits.map((u) => (
-                      <li key={u.id} className="flex items-center justify-between gap-2">
-                        <span>
-                          {u.label} ({u.size})
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <span className="rounded bg-[#FAF5EE] border border-[#E2D0BA] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
-                            {formatSideBadge(u.side)}
+              {!guestMode && (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-[#5C162E]">Seated families</p>
+                  {selectedUnits.length === 0 ? (
+                    <p className="text-xs text-[#6E4942]">No families assigned.</p>
+                  ) : (
+                    <ul className="space-y-1 text-xs text-[#2E131B]">
+                      {selectedUnits.map((u) => (
+                        <li key={u.id} className="flex items-center justify-between gap-2">
+                          <span>
+                            {u.label} ({u.size})
                           </span>
-                          {u.id.startsWith("U_FILL_") && (
-                            <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
-                              Demo filler
+                          <div className="flex items-center gap-1">
+                            <span className="rounded bg-[#FAF5EE] border border-[#E2D0BA] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
+                              {formatSideBadge(u.side)}
                             </span>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                            {u.id.startsWith("U_FILL_") && (
+                              <span className="rounded bg-[#EFE2D0] px-1.5 py-0.5 text-[10px] font-medium text-[#5C162E]">
+                                Demo filler
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
-              {tableRules.length > 0 && (
+              {!guestMode && tableRules.length > 0 && (
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-[#5C162E]">Rules at this table</p>
                   <ul className="list-disc space-y-0.5 pl-4 text-xs text-[#4A2C2A]">
