@@ -53,7 +53,7 @@ flowchart LR
   - `DEMOCALM` — calm caption, elderly family (`Kapoor Party 1` at `C9`, 2 table-mates)
   - `DEMOWHEEL` — calm caption, wheelchair family with aisles-only path (`Nair Party 5` at `B7`, 1 table-mate)
 - **Sample `"Seated with"` list:** in bundled sample mode, the guest page also lists up to 9 family labels seated at the same table (`"Aap in parivaron ke saath baithenge:"` with a `"Sample"` badge). In live mode, this list is neither shown nor requested.
-- **Live planner (passcode-protected):** the planner passcode is kept in SSM Parameter Store and never published. Unlocking with the passcode enables live solves, adding/undoing late families, adding/deleting rules, family search, switching between `event-hall-v2` and `event-42`, the `"Demo: no free table"` filler helper, arrival resets, code rotation, and printable QR cards.
+- **Live planner (passcode-protected):** the planner passcode is kept in SSM Parameter Store and never published. Unlocking with the passcode enables live solves, adding/undoing late families, adding/deleting rules, family search, the `"Demo: no free table"` filler helper, arrival resets, code rotation, and printable QR cards.
 
 ## Measured results
 
@@ -81,7 +81,6 @@ See [EVALS.md](EVALS.md) for full tables and methodology.
 - **Optimality depends on status:** moved-guest counts are proven minimal only when the solver returns `optimal` within the 15 s limit (`feasible` results are valid and verified, not proven minimal).
 - **Pre-written captions:** Hinglish welcome captions come from a fixed, reviewed bank (12 playful, 3 calm); no generative model is used.
 - **Live `"Seated with"` list:** not built in live mode; next step is an opt-in per-event setting (off by default) returning family labels only.
-- **Layout baseline:** `event-42` is kept as the original baseline layout for evals, while `event-hall-v2` is the 4-column × 11-row central-aisle layout.
 - **Initial docs commit:** the first commit holds planning documents (`AGENTS.md`, `ARCHITECTURE.md`, `BUILD_PROMPTS.md`, `TESTING.md`) written at the start of the event.
 
 ## Run locally

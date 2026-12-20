@@ -32,6 +32,12 @@ import {
   UnauthorizedError,
   type CodeSheetEntry,
 } from "./api";
+import {
+  DEFAULT_PLANNER_EVENT_ID,
+  EVENT_OPTIONS,
+  getUnlockEventId,
+  shouldShowEventSelector,
+} from "./plannerConfig";
 import type { EventOverview, SolveStatusResponse, Unit } from "./types";
 
 function nextLateFamilyLabel(units: ReadonlyArray<Pick<Unit, "id" | "label">>): string {
@@ -139,7 +145,6 @@ function RuleFamilyPicker({
 }
 
 const SAMPLE_OVERVIEW = sampleData as unknown as EventOverview;
-const EVENT_OPTIONS = ["event-hall-v2", "event-42"] as const;
 
 function formatProgressLabel(stage: string | null | undefined, adding: boolean): string {
   if (adding) return "Adding late family…";
@@ -197,7 +202,7 @@ export function PlannerPage() {
   const [qrEntries, setQrEntries] = useState<CodeSheetEntry[] | null>(null);
   const [qrBusy, setQrBusy] = useState(false);
 
-  const [selectedEventId, setSelectedEventId] = useState<string>("event-42");
+  const [selectedEventId, setSelectedEventId] = useState<string>(DEFAULT_PLANNER_EVENT_ID);
 
   const [familyQuery, setFamilyQuery] = useState("");
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
@@ -218,7 +223,9 @@ export function PlannerPage() {
     setUnlocking(true);
     setAuthError(null);
     try {
-      const liveOverview = await fetchOverview(selectedEventId, candidate);
+      const unlockEventId = getUnlockEventId();
+      const liveOverview = await fetchOverview(unlockEventId, candidate);
+      setSelectedEventId(unlockEventId);
       setPasscode(candidate);
       setPasscodeInput("");
       setOverview(liveOverview);
@@ -692,19 +699,21 @@ export function PlannerPage() {
             </form>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Select event"
-                value={selectedEventId}
-                onChange={(e) => handleSwitchEvent(e.target.value)}
-                disabled={solving}
-                className="min-h-[44px] rounded-lg border border-[#F2C777]/50 bg-[#461022] px-2.5 text-xs font-semibold text-[#FAF5EE]"
-              >
-                {EVENT_OPTIONS.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
+              {shouldShowEventSelector(EVENT_OPTIONS) && (
+                <select
+                  aria-label="Select event"
+                  value={selectedEventId}
+                  onChange={(e) => handleSwitchEvent(e.target.value)}
+                  disabled={solving}
+                  className="min-h-[44px] rounded-lg border border-[#F2C777]/50 bg-[#461022] px-2.5 text-xs font-semibold text-[#FAF5EE]"
+                >
+                  {EVENT_OPTIONS.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 onClick={handleSolve}
