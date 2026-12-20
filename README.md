@@ -44,7 +44,7 @@ flowchart LR
 ## Try it
 
 - **Live site:** https://shaadi-seating.amplify.app
-- **Demo video:** `<VIDEO_URL>`
+- **Demo video:** https://youtu.be/OO1nnjWWZNo?si=sM4zOO_xX0wj-sTg
 - **Signed-out sample mode:** open the live site without unlocking (or open `?guest=1&sample=1`, or `?guest=1` without `VITE_API_URL`) to explore the bundled `event-hall-v2` sample with zero API writes.
 - **Guest page demo codes (`?guest=1`, bundled sample mode only, no API calls):**
   - `DEMO2026` — playful caption, mid-hall left of the aisle (`Rao Party 7` at `B8`, 3 table-mates)
