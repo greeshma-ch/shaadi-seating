@@ -303,6 +303,22 @@ export function formatSideBadge(side: string): string {
   return "Shared";
 }
 
+export function format3DTableLabel(
+  table: Pick<Table, "id" | "label" | "side" | "wheelchair_spots" | "draught" | "capacity">,
+  used: number,
+  guestMode: boolean,
+  isSelected: boolean
+): string {
+  const lbl = tableDisplayLabel(table);
+  if (guestMode) {
+    return isSelected ? `Your table · ${lbl}` : lbl;
+  }
+  const sharedTag = table.side === "shared" ? " · Shared" : "";
+  return `${lbl} ${used}/${table.capacity}${sharedTag}${
+    table.wheelchair_spots > 0 ? " ♿" : ""
+  }${table.draught ? " 〰" : ""}`;
+}
+
 export function validateLateFamilySubmission(
   label: string,
   side: "" | "bride" | "groom" | "either"

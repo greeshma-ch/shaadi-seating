@@ -10,6 +10,7 @@ interface FloorPlanSvgProps {
   movedFromTableIds?: Set<string>;
   movedToTableIds?: Set<string>;
   pathPoints?: Array<{ x: number; y: number }>;
+  guestMode?: boolean;
 }
 
 function getFillColors(used: number, capacity: number): { bg: string; border: string; text: string } {
@@ -32,6 +33,7 @@ export function FloorPlanSvg({
   movedFromTableIds,
   movedToTableIds,
   pathPoints,
+  guestMode = false,
 }: FloorPlanSvgProps) {
   const unitMap = new Map(units.map((u) => [u.id, u]));
   const seatsByTable = new Map<string, number>();
@@ -63,29 +65,50 @@ export function FloorPlanSvg({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C162E]">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#B58D4C] bg-[#F3E1C0]" />
-            Available (&lt;60%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#9E4B5B] bg-[#E8A8B4]" />
-            Filling (60–94%)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#7A2D1D] bg-[#B8533C]" />
-            Full (95%+)
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden="true">♿</span> Accessible
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#5C162E]" />
-            〰 Draughty
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden="true">▲</span> Heater
-          </span>
-          {(movedFromTableIds?.size || movedToTableIds?.size) ? (
+          {guestMode ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-[#D4AF37] bg-[#FFF6E8]" />
+                Your table
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-0.5 w-4 bg-[#D4AF37]" />
+                Walking path
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true">♿</span> Accessible
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true">▲</span> Heater
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#B58D4C] bg-[#F3E1C0]" />
+                Available (&lt;60%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#9E4B5B] bg-[#E8A8B4]" />
+                Filling (60–94%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border border-[#7A2D1D] bg-[#B8533C]" />
+                Full (95%+)
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true">♿</span> Accessible
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#5C162E]" />
+                〰 Draughty
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span aria-hidden="true">▲</span> Heater
+              </span>
+            </>
+          )}
+          {!guestMode && (movedFromTableIds?.size || movedToTableIds?.size) ? (
             <>
               <span className="inline-flex items-center gap-1 font-semibold text-[#9A4D00]">
                 <span className="inline-block h-3.5 w-3.5 rounded-full border-2 border-dashed border-[#C96B00]" />
@@ -217,12 +240,27 @@ export function FloorPlanSvg({
           {tables.map((table) => {
             const cx = toSvgX(table.x);
             const cy = toSvgY(table.y);
-            const used = seatsByTable.get(table.id) ?? 0;
-            const colors = getFillColors(used, table.capacity);
+            const used = guestMode ? 0 : (seatsByTable.get(table.id) ?? 0);
             const isSelected = table.id === selectedTableId;
-            const isMovedFrom = movedFromTableIds?.has(table.id) ?? false;
-            const isMovedTo = movedToTableIds?.has(table.id) ?? false;
+            const colors = guestMode
+              ? {
+                  bg: isSelected ? "#FFF6E8" : "#FAF5EE",
+                  border: isSelected ? "#5C162E" : "#B58D4C",
+                  text: "#2E131B",
+                }
+              : getFillColors(used, table.capacity);
+            const isMovedFrom = !guestMode && (movedFromTableIds?.has(table.id) ?? false);
+            const isMovedTo = !guestMode && (movedToTableIds?.has(table.id) ?? false);
             const displayLabel = table.label ?? table.id;
+            const ariaDesc = guestMode
+              ? `Table ${displayLabel}${isSelected ? ", your table" : ""}${
+                  table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
+                }`
+              : `Table ${displayLabel}, ${used} of ${table.capacity} seats${
+                  table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
+                }${table.draught ? ", draughty" : ""}${isMovedFrom ? ", moved from" : ""}${
+                  isMovedTo ? ", moved to" : ""
+                }`;
 
             return (
               <g
@@ -236,11 +274,7 @@ export function FloorPlanSvg({
                 }}
                 role="button"
                 tabIndex={0}
-                aria-label={`Table ${displayLabel}, ${used} of ${table.capacity} seats${
-                  table.wheelchair_spots > 0 ? ", wheelchair accessible" : ""
-                }${table.draught ? ", draughty" : ""}${isMovedFrom ? ", moved from" : ""}${
-                  isMovedTo ? ", moved to" : ""
-                }`}
+                aria-label={ariaDesc}
                 className="cursor-pointer focus:outline-none"
               >
                 <circle cx={cx} cy={cy} r={24} fill="transparent" />
@@ -281,12 +315,12 @@ export function FloorPlanSvg({
                   r={20}
                   fill={colors.bg}
                   stroke={colors.border}
-                  strokeWidth={table.draught ? 2.2 : 1.8}
-                  strokeDasharray={table.draught ? "4 2.5" : undefined}
+                  strokeWidth={!guestMode && table.draught ? 2.2 : 1.8}
+                  strokeDasharray={!guestMode && table.draught ? "4 2.5" : undefined}
                 />
                 <text
                   x={cx}
-                  y={cy - 2}
+                  y={guestMode ? cy + 3 : cy - 2}
                   textAnchor="middle"
                   fill={colors.text}
                   fontSize={10}
@@ -294,16 +328,18 @@ export function FloorPlanSvg({
                 >
                   {displayLabel}
                 </text>
-                <text
-                  x={cx}
-                  y={cy + 9}
-                  textAnchor="middle"
-                  fill={colors.text}
-                  fontSize={8.5}
-                  fontWeight="600"
-                >
-                  {used}/{table.capacity}
-                </text>
+                {!guestMode && (
+                  <text
+                    x={cx}
+                    y={cy + 9}
+                    textAnchor="middle"
+                    fill={colors.text}
+                    fontSize={8.5}
+                    fontWeight="600"
+                  >
+                    {used}/{table.capacity}
+                  </text>
+                )}
                 {table.wheelchair_spots > 0 && (
                   <g transform={`translate(${cx + 13}, ${cy - 18})`}>
                     <circle r={7} fill="#FAF5EE" stroke="#5C162E" strokeWidth={1} />
@@ -312,7 +348,7 @@ export function FloorPlanSvg({
                     </text>
                   </g>
                 )}
-                {table.draught && (
+                {!guestMode && table.draught && (
                   <g transform={`translate(${cx - 14}, ${cy - 18})`}>
                     <circle r={7} fill="#FAF5EE" stroke="#8A5A44" strokeWidth={1} />
                     <text
@@ -368,6 +404,39 @@ export function FloorPlanSvg({
               />
             </g>
           )}
+
+          {guestMode &&
+            selectedTableId &&
+            (() => {
+              const sel = tables.find((t) => t.id === selectedTableId);
+              if (!sel) return null;
+              const scx = toSvgX(sel.x);
+              const scy = toSvgY(sel.y);
+              return (
+                <g pointerEvents="none">
+                  <rect
+                    x={scx - 26}
+                    y={scy - 38}
+                    width={52}
+                    height={13}
+                    rx={4}
+                    fill="#5C162E"
+                    stroke="#D4AF37"
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={scx}
+                    y={scy - 28.5}
+                    textAnchor="middle"
+                    fill="#FFF6E8"
+                    fontSize={8}
+                    fontWeight="700"
+                  >
+                    Your table
+                  </text>
+                </g>
+              );
+            })()}
         </svg>
       </div>
     </div>
